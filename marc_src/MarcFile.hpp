@@ -45,6 +45,7 @@ public:
     MarcHeader header;                         // File header
     std::vector<Layer> m_layers;                 // All layers in file
     std::vector<uint64_t> indexTable;          // Index table with offsets to each layer
+    std::string lastGeneratedSvgDir;           // Resolved output folder path for generated layer SVGs
     bool writeToFile(const std::string& filename);
     bool readFromFile(const std::string& filename);
     int generateSvg( std::string filename);

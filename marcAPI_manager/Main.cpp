@@ -67,16 +67,16 @@
 
     
 std::vector<fs::path> model_paths;
-fs::path filePath  = "C:/Projects/DMLSV_DLL_V4.0/Test/Models/STLBMS.STL";
+fs::path filePath  = "D:/Slicer-Library/Test/Models/STLBMS.STL";
 model_paths.push_back(filePath);
-filePath = "C:/Projects/DMLSV_DLL_V4.0/Test/Models/femure.stl";
+filePath = "D:/Slicer-Library/Test/Models/femure.stl";
 model_paths.push_back(filePath);
  //filePath = "C:/Projects/DMLSV_DLL_V2.2/Test/Models/bridge2.STL";
 //model_paths.push_back(filePath);
 
 
 std::vector<fs::path> config_paths; 
-filePath =  "C:/Projects/DMLSV_DLL_V4.0/Test/Models/marc_build_config.json";
+filePath =  "D:/Slicer-Library/Test/Models/marc_build_config.json";
 config_paths.push_back(filePath);
 //filePath = "C:/Projects/DMLSV_DLL_V2.0/Test/Models/bridge2.ini";
 //config_paths.push_back(filePath);

@@ -24,15 +24,38 @@ enum class GeometryCategory : uint32_t {
     Point = 4       ///< Discrete points (e.g., support markers)
 };
 
-/// @brief Geometry type/role classification (aligned with Slic3r ExtrusionRole)
+/// @brief Geometry type/role classification (aligned with Slic3r ExtrusionRole and Marc::ThermalSegmentType)
 enum class GeometryType : uint32_t {
-    Undefined = 0,
-    CoreHatch = 1,
-    OverhangHatch = 2,
-    Perimeter = 3,
+    Undefined        = 0,
+    CoreHatch        = 1,
+    OverhangHatch    = 2,
+    Perimeter        = 3,
     SupportStructure = 4,
-    InfillPattern = 5
-    // Extensible to 15 types (0-15 range preserved for binary format)
+    InfillPattern    = 5,
+
+    // DMLS Thermal Segment Types (100 + Marc::ThermalSegmentType) for lossless .marc -> SvgLayers_Slm export
+    Thermal_CoreContour_Volume               = 101,
+    Thermal_CoreContour_Overhang             = 102,
+    Thermal_HollowShell1Contour_Volume       = 103,
+    Thermal_HollowShell1Contour_Overhang     = 104,
+    Thermal_HollowShell2Contour_Volume       = 105,
+    Thermal_HollowShell2Contour_Overhang     = 106,
+    Thermal_CoreOverhangHatch                = 107,
+    Thermal_CoreNormalHatch                  = 108,
+    Thermal_CoreContourHatch                 = 109,
+    Thermal_HollowShell1OverhangHatch        = 110,
+    Thermal_HollowShell1NormalHatch          = 111,
+    Thermal_HollowShell1ContourHatch         = 112,
+    Thermal_HollowShell2OverhangHatch        = 113,
+    Thermal_HollowShell2NormalHatch          = 114,
+    Thermal_HollowShell2ContourHatch         = 115,
+    Thermal_SupportContourVolume             = 116,
+    Thermal_SupportHatch                     = 117,
+    Thermal_PointSequence                    = 118,
+    Thermal_ExternalSupports                 = 119,
+    Thermal_CoreContourHatchOverhang         = 120,
+    Thermal_HollowShell1ContourHatchOverhang = 121,
+    Thermal_HollowShell2ContourHatchOverhang = 122
 };
 
 // -------------------------------

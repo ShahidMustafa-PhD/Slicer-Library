@@ -38,11 +38,22 @@ namespace Marc {
     void from_marc(const std::string& inputDir);
     void write_svg_slm_segments(const std::string& outputDir);
 
+    void set_model_name(const std::string& modelName) { model_name_ = modelName.empty() ? "Model" : modelName; }
+    const std::string& model_name() const { return model_name_; }
+    const std::string& last_marc_file_path() const { return last_marc_file_path_; }
+    const std::string& last_svg_dir_path() const { return last_svg_dir_path_; }
+
    private:
     Slic3r::PrintObject* object;
+    std::string model_name_ = "Model";
+    std::string last_marc_file_path_;
+    std::string last_svg_dir_path_;
     std::vector<BuildStyle> buildStyles;
     SlmConfig jconfig;
     std::string role_color(const Slic3r::ExtrusionEntity* entity) const;
+    std::string role_name(const Slic3r::ExtrusionEntity* entity) const;
+    std::vector<std::pair<std::string, std::string>> current_legend_;
+    void record_legend(const std::string& label, const std::string& color);
    
     
     
@@ -65,6 +76,7 @@ private:
 void write_svg_support_layers(const std::string& outputDir);
 void processSupportIslands(const ExPolygonCollection& islands, std::unique_ptr<Marc::SVG>& sv);
     std::string get_color_for_type(Marc::ThermalSegmentType type) const;
+    std::string get_name_for_type(Marc::ThermalSegmentType type) const;
 
     };
 

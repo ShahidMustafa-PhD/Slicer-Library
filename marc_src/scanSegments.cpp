@@ -44,15 +44,33 @@ void scanSegments::segment_layer_regions(const Slic3r::LayerRegionPtrs& regions)
 
 void scanSegments::segment_hatches_region(Slic3r::LayerRegion* region)
 {
+    // Ensure support surfaces have hatches generated if not already present
+    if (!region->support_surfaces.surfaces.empty()) {
+        bool has_support_hatches = false;
+        for (const Slic3r::SlmHatch& h : region->hatches) {
+            if ((h.surface_type & Slic3r::stSupport) != 0) {
+                has_support_hatches = true;
+                break;
+            }
+        }
+        if (!has_support_hatches) {
+            region->make_support_hatches();
+        }
+    }
+
     if (region->hatches.empty()) return;
     // Map SLM hatches into Marc::ScanSegment items attached to the region
     for (const Slic3r::SlmHatch& h : region->hatches) {
         Marc::ScanSegmentHatch seg;
         seg.hatches = h.lines();
         // Map surface type to thermal segment category for hatches
-        seg.type = (h.surface_type == Slic3r::stBridge)
-                     ? Marc::CoreOverhangHatch
-                     : Marc::CoreNormalHatch;
+        if ((h.surface_type & Slic3r::stSupport) != 0) {
+            seg.type = Marc::SupportHatch;
+        } else if ((h.surface_type & Slic3r::stBridge) != 0) {
+            seg.type = Marc::CoreOverhangHatch;
+        } else {
+            seg.type = Marc::CoreNormalHatch;
+        }
         region->segment_hatches_.push_back(std::move(seg));
     }
 }

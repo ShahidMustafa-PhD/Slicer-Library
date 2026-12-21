@@ -5,6 +5,8 @@
 #include "Print.hpp"
 //#include "PrintConfig.hpp"
 #include "Surface.hpp"
+#include <algorithm>
+#include <cmath>
 
 namespace Slic3r {
 
@@ -406,11 +408,116 @@ void LayerRegion::make_hatches(const Surface &surface)
     }
 }
 
+void LayerRegion::make_support_hatches()
+{
+    // Remove any previously generated support hatches so this method is idempotent
+    this->hatches.erase(
+        std::remove_if(this->hatches.begin(), this->hatches.end(),
+            [](const SlmHatch& h) { return (h.surface_type & stSupport) != 0; }),
+        this->hatches.end());
+
+    if (this->support_surfaces.surfaces.empty()) {
+        return;
+    }
+
+    if (this->region() == nullptr) {
+        std::cerr << "Error: region is null in make_support_hatches" << std::endl;
+        return;
+    }
+
+    if (this->region()->jconfig.island_width <= 0 || this->region()->jconfig.island_height <= 0) {
+        std::cerr << "Error: invalid island dimensions in make_support_hatches" << std::endl;
+        return;
+    }
+
+    const coord_t island_LInt = scale_(this->region()->jconfig.island_width);
+    const coord_t island_HInt = scale_(this->region()->jconfig.island_height);
+    const coord_t overlapInt  = scale_(-0.01);
+
+    if (island_LInt <= overlapInt || island_HInt <= overlapInt) {
+        std::cerr << "Error: overlap larger than island dimensions in make_support_hatches" << std::endl;
+        return;
+    }
+
+    Polygons support_polygons;
+    BoundingBox bounding_box;
+    std::vector<BoundingBox> surf_bboxes;
+    surf_bboxes.reserve(this->support_surfaces.surfaces.size());
+
+    for (const Surface& s : this->support_surfaces.surfaces) {
+        if (s.expolygon.contour.points.size() < 3) continue;
+        BoundingBox s_bb = s.expolygon.bounding_box();
+        bounding_box.merge(s_bb);
+        surf_bboxes.push_back(s_bb);
+
+        Polygons sp = s.expolygon;
+        support_polygons.insert(support_polygons.end(), sp.begin(), sp.end());
+    }
+
+    if (support_polygons.empty() || !bounding_box.defined) {
+        return;
+    }
+
+    // Generate scan lines across the combined support bounding box (same spacing and alternating angle as main geometry)
+    Lines hatch_lines = this->generate_fill_lines(bounding_box);
+    if (hatch_lines.empty()) {
+        return;
+    }
+
+    // Clip scan lines strictly inside the support polygons (contours minus holes)
+    hatch_lines = intersection_ln(hatch_lines, support_polygons);
+    if (hatch_lines.empty()) {
+        return;
+    }
+
+    // Subdivide support scan lines into DMLS island grid cells just like the main geometry
+    const coord_t step_x = island_LInt - overlapInt;
+    const coord_t step_y = island_HInt - overlapInt;
+
+    for (coord_t y = bounding_box.min.y; y < bounding_box.max.y; y += step_y) {
+        for (coord_t x = bounding_box.min.x; x < bounding_box.max.x; x += step_x) {
+            const coord_t x2 = x + island_LInt;
+            const coord_t y2 = y + island_HInt;
+
+            // Skip grid cells that do not overlap any support polygon bounding box
+            bool overlaps_support = false;
+            for (const BoundingBox& s_bb : surf_bboxes) {
+                if (s_bb.max.x >= x && s_bb.min.x <= x2 &&
+                    s_bb.max.y >= y && s_bb.min.y <= y2) {
+                    overlaps_support = true;
+                    break;
+                }
+            }
+            if (!overlaps_support) continue;
+
+            Points rectangle;
+            rectangle.reserve(4);
+            rectangle.push_back(Point(x, y));
+            rectangle.push_back(Point(x, y2));
+            rectangle.push_back(Point(x2, y2));
+            rectangle.push_back(Point(x2, y));
+
+            Lines intersected_lines = intersection_ln(hatch_lines, Polygon(rectangle));
+            if (!intersected_lines.empty()) {
+                this->hatches.emplace_back(std::move(intersected_lines), stSupport);
+            }
+        }
+    }
+}
+
 Lines LayerRegion::generate_fill_lines(const BoundingBox& bbox) const
 {
     Lines hatches;
-    //BoundingBox bbox = surface.expolygon.bounding_box();
-    
+    if (this->region() == nullptr) {
+        return hatches;
+    }
+
+    coord_t hatch_spacing = scale_(this->region()->jconfig.hatch_spacing); // Hatch line spacing scaled from mm
+    if (hatch_spacing <= 0) {
+        std::cerr << "Error: invalid hatch_spacing in generate_fill_lines" << std::endl;
+        return hatches;
+    }
+
     Points rectangle;
     rectangle.reserve(4);
     
@@ -421,60 +528,52 @@ Lines LayerRegion::generate_fill_lines(const BoundingBox& bbox) const
     rectangle.push_back(Point(bbox.max.x, bbox.min.y));     // Bottom-right
 
     Polygon rect(rectangle);
-    coord_t hatch_spacing = scale_(0.1);//this->region()->jconfig.hatch_spacing); // Hatch line spacing in mm
-   double angle_deg = 0;
-    if(this->_layer->id() % 2 == 0)
-        angle_deg = 90;
+
+    double angle_deg = 0.0;
+    if (this->_layer != nullptr && this->_layer->id() % 2 == 0)
+        angle_deg = this->region()->jconfig.hatch_angle;
     else
-        angle_deg = 0;
+        angle_deg = -this->region()->jconfig.hatch_angle;
 
     // Convert angle to radians
     double angle_rad = angle_deg * M_PI / 180.0;
 
-    // Unit direction vector of hatch lines
-    Vector dir(std::cos(angle_rad), std::sin(angle_rad));
-    Vector normal(-dir.y, dir.x);  // normal to the hatch direction
-
-    // Get bounding box of the input rect
-    //BoundingBox bbox;
-   // bbox.merge(rect);
+    // Floating-point unit direction vector and normal of hatch lines
+    Vectorf dir(std::cos(angle_rad), std::sin(angle_rad));
+    Vectorf normal(-dir.y, dir.x);
 
     // Diagonal length to ensure full coverage
-    coord_t dx = bbox.size().x;
-    coord_t dy = bbox.size().y;
-    coord_t length = std::sqrt(dx * dx + dy * dy) * 2.0;
+    double dx = static_cast<double>(bbox.size().x);
+    double dy = static_cast<double>(bbox.size().y);
+    double length = std::hypot(dx, dy) * 2.0;
+    if (length <= 0.0) {
+        return hatches;
+    }
 
     // Center point of the bounding box
-    Vector center((bbox.min.x + bbox.max.x) / 2.0,
-                  (bbox.min.y + bbox.max.y) / 2.0);
+    Vectorf center((static_cast<double>(bbox.min.x) + static_cast<double>(bbox.max.x)) / 2.0,
+                   (static_cast<double>(bbox.min.y) + static_cast<double>(bbox.max.y)) / 2.0);
 
-    // Project center onto normal to find initial projection
-    coord_t center_proj = center.x * normal.x + center.y * normal.y;
-       Lines segs;
+    const coord_t half_steps = static_cast<coord_t>(std::ceil(length / static_cast<double>(hatch_spacing)));
+    Lines segs;
+    segs.reserve(static_cast<size_t>(2 * half_steps + 1));
+
     // Generate lines across bounding box along the normal direction
-    for (coord_t d = center_proj - length; d <= center_proj + length; d += hatch_spacing) {
-        // Compute actual origin by offsetting from center along normal
-        Vector origin = center + Vector(normal.x * (d - center_proj), normal.y * (d - center_proj));
+    for (coord_t step = -half_steps; step <= half_steps; ++step) {
+        const double offset = static_cast<double>(step) * static_cast<double>(hatch_spacing);
+        const double ox = center.x + normal.x * offset;
+        const double oy = center.y + normal.y * offset;
 
         // Hatch line endpoints (extend in both directions along dir)
-        Vector p1 = origin - Vector(dir.x * length, dir.y * length);
-        Vector p2 = origin + Vector(dir.x * length, dir.y * length);
+        const Point p1(static_cast<coord_t>(std::llround(ox - dir.x * length)),
+                       static_cast<coord_t>(std::llround(oy - dir.y * length)));
+        const Point p2(static_cast<coord_t>(std::llround(ox + dir.x * length)),
+                       static_cast<coord_t>(std::llround(oy + dir.y * length)));
 
-        // Create a line segment from p1 to p2
-        Line seg(Point(p1.x, p1.y), Point(p2.x, p2.y));
-      
-        segs.push_back(seg);
-
-        // Intersect the line segment with the polygon to clip it
-       
-        //for (const Line& l : clipped) {
-            //Polyline poly;
-            //poly.points.push_back(l.a);
-            //poly.points.push_back(l.b);
-           // hatches.push_back(poly);
-       // }
+        segs.emplace_back(p1, p2);
     }
-    hatches = intersection_ln(segs, rect);  // This works with Polygon
+
+    hatches = intersection_ln(segs, rect);  // Clip lines against bounding box polygon
     return hatches;
 }
 

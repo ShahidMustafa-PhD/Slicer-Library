@@ -1,33 +1,32 @@
 #ifndef ERRORSTATE_HPP
 #define ERRORSTATE_HPP
 
-#include <string>
 #include <mutex>
-#include "Logger.hpp"  // Assuming you have a Logger class
+#include <string>
+#include "Logger.hpp"
 
 namespace Marc {
 
-    class ErrorState {
-    public:
-        // Returns a reference to the singleton instance
-        static ErrorState& instance();
+class ErrorState {
+public:
+    static ErrorState& instance();
 
-        // Sets the last error message
-        void set_error(const std::string& message);
+    void set_error(const std::string& message);
+    void clear_error() noexcept;
 
-        // Retrieves the last error message
-        const char* get_last_error();
+    // Returns a thread-local snapshot pointer valid until the calling thread calls get_last_error() again
+    const char* get_last_error() noexcept;
+    bool has_error() noexcept;
 
-    private:
-        // Private constructor to prevent direct instantiation
-        ErrorState() = default;
+    ErrorState(const ErrorState&) = delete;
+    ErrorState& operator=(const ErrorState&) = delete;
 
-        // Mutex for thread-safety
-        std::mutex error_mutex;
+private:
+    ErrorState() = default;
 
-        // Stores the last error message
-        std::string last_error;
-    };
+    std::mutex error_mutex;
+    std::string last_error;
+};
 
 } // namespace Marc
 

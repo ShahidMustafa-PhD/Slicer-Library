@@ -1,8 +1,12 @@
 #include "MarcAPI.hpp"
+#include "ErrorState.hpp"
+#include "Logger.hpp"
+#include "DllNotifier.hpp"
 //#ifdef USE_WX
     //#include "GUI/GUI.hpp"
 //#endif
 #include <chrono>
+#include <sstream>
 using namespace Marc;
 
 // Removed duplicate implementations of methods in the file
@@ -12,90 +16,62 @@ Marc::MarcAPI::~MarcAPI()
 }
 MarcErrorCode MarcAPI::setModels(const std::vector<InternalModel>& models)
 {
-  try {
+    try {
         m_models = models;  // Safe deep copy of vector
-        //return MARC_S_OK;
+        this->model_paths.clear(); // Prevent unbounded path accumulation across repeated setModels() calls
     } catch (const std::exception& e) {
-        //ErrorState::instance().set_error("Exception in setModels: " + std::string(e.what()));
-        //Logger::instance().log("Exception in setModels: " + std::string(e.what()));
+        ErrorState::instance().set_error("Exception copying models in setModels: " + std::string(e.what()));
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown exception copying models in setModels.");
         return MARC_E_FAIL;
     }
-    
+
+    if (models.empty()) {
+        ErrorState::instance().set_error("No models provided to setModels.");
+        return MARC_E_FAIL;
+    }
+
     for (const auto& model : models) 
     {
-       
-        //if (model.empty()) {
-           // std::cerr << "Empty model path provided." << std::endl;
-            //return MARC_E_FAIL;
-       // }
-       
-       
+        if (model.path.empty()) {
+            ErrorState::instance().set_error("An empty STL model file path was provided.");
+            return MARC_E_FAIL;
+        }
         try {
             if (!std::filesystem::exists(model.path)) {
-                std::cout << "Model file does not exist: " << model.path << std::endl;
+                ErrorState::instance().set_error("STL model file does not exist: " + model.path);
                 return MARC_E_FAIL;
             }
         } catch (const std::filesystem::filesystem_error& e) {
-            std::cout << "Filesystem error checking path: " << model.path << "\n"
-                      << "Error: " << e.what() << std::endl;
+            ErrorState::instance().set_error("Filesystem error checking model path '" + model.path + "': " + e.what());
             return MARC_E_FAIL;
         } catch (...) {
-            std::cout << "Unknown error checking path: " << model.path << std::endl;
+            ErrorState::instance().set_error("Unknown error checking model path: " + model.path);
             return MARC_E_FAIL;
         }
-     this->model_paths.push_back(model.path);
-    //std::cout << "Out ModelPaths size: " << this->model_paths.size() << std::endl;
+        this->model_paths.push_back(model.path);
     }
-//---------------------------------
-    
-        //if (model.empty()) {
-           // std::cerr << "Empty model path provided." << std::endl;
-            //return MARC_E_FAIL;
-       // }
-       
-       /// Load the first model's config file if it exists
-    if (models.empty()) {
-        std::cout << "No models provided." << std::endl;
+
+    if (models[0].buildconfig.empty()) {
+        ErrorState::instance().set_error("Build configuration JSON file path is empty.");
         return MARC_E_FAIL;
     }
-        try {
-            if (!std::filesystem::exists(models[0].buildconfig)) {
-                std::cout << "BuildConfiguration file does not exist: " << models[0].buildconfig << std::endl;
-                return MARC_E_FAIL;
-            }
-        } catch (const std::filesystem::filesystem_error& e) {
-            std::cout << "Filesystem error checking path: " << models[0].buildconfig << "\n"
-                      << "Error: " << e.what() << std::endl;
-            return MARC_E_FAIL;
-        } catch (...) {
-            std::cout << "Unknown error checking path: " << models[0].buildconfig << std::endl;
+    try {
+        if (!std::filesystem::exists(models[0].buildconfig)) {
+            ErrorState::instance().set_error("Build configuration JSON file does not exist: " + models[0].buildconfig);
             return MARC_E_FAIL;
         }
-     //this->configfiles_paths.push_back(models[0].config);
-     this->configfile_json = models[0].buildconfig;
-     std::cout << "ConfigFilesPath: " << this->configfile_json << std::endl;
-    
-     //if (models.empty()) {
-        //std::cout << "No models provided." << std::endl;
-        //return MARC_E_FAIL;
-   // }
-        /*try {
-            if (!std::filesystem::exists(models[0].stylesconfig)) {
-                std::cout << "BuildStyles file does not exist: " << models[0].stylesconfig << std::endl;
-                return MARC_E_FAIL;
-            }
-        } catch (const std::filesystem::filesystem_error& e) {
-            std::cout << "Filesystem error checking path: " << models[0].stylesconfig << "\n"
-                      << "Error: " << e.what() << std::endl;
-            return MARC_E_FAIL;
-        } catch (...) {
-            std::cout << "Unknown error checking path: " << models[0].stylesconfig << std::endl;
-            return MARC_E_FAIL;
-        }*/
-    
-    
-    //this->stylesfile_json = models[0].stylesconfig;
-   // std::cout << "StylesFilesPath: " << this->stylesfile_json << std::endl;
+    } catch (const std::filesystem::filesystem_error& e) {
+        ErrorState::instance().set_error("Filesystem error checking config path '" + models[0].buildconfig + "': " + e.what());
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown error checking config path: " + models[0].buildconfig);
+        return MARC_E_FAIL;
+    }
+
+    this->configfile_json = models[0].buildconfig;
+    std::cout << "ConfigFilesPath: " << this->configfile_json << std::endl;
 
     return MARC_S_OK;
 }
@@ -125,42 +101,42 @@ MarcErrorCode MarcAPI::updateModel()
           //  return MARC_E_FAIL;
        // }
 
-        slm_model->objects.clear();  // Clear old model objects first
-        Slic3r::ModelObject* modobj = slm_model->add_object();
-        if (!modobj) {
-           // std::cerr << "Error: Failed to add model object." << std::endl;
+        if (!slm_model) {
+            slm_model = std::make_unique<Slic3r::Model>();
+        }
+        if (this->m_models.empty()) {
+            ErrorState::instance().set_error("Cannot update model: no input STL models have been configured.");
             return MARC_E_FAIL;
         }
 
-        // Build a map from config file base names to paths for fast lookup
-       // std::unordered_map<std::string, std::filesystem::path> config_map;
-        //if (!this->configfiles_paths.empty()) {
-            //for (const auto& configfile : this->configfiles_paths) {
-                //config_map[configfile.stem().string()] = configfile;
-            //}
-       // }
+        // Properly delete existing heap-allocated ModelObject* instances (prevents memory leak!)
+        slm_model->clear_objects();
+        Slic3r::ModelObject* modobj = slm_model->add_object();
+        if (!modobj) {
+            ErrorState::instance().set_error("Failed to allocate Slic3r::ModelObject.");
+            return MARC_E_FAIL;
+        }
 
         for (const auto& model : this->m_models) 
         {
             if (!std::filesystem::exists(model.path)) {
-                //std::cerr << "No such file: " << model.path << std::endl;
+                ErrorState::instance().set_error("STL file not found during updateModel: " + model.path);
                 return MARC_E_FAIL;
             }
 
             Slic3r::TriangleMesh mesh;
             std::filesystem::path file_path = model.path;
             std::string filename = file_path.filename().string();
-            std::string name = file_path.stem().string();
 
             try {
                 mesh.ReadSTLFile(file_path.string());
                 if (mesh.facets_count() == 0) {
-                    //std::cerr << "Error: Mesh is empty for file: " << file_path << std::endl;
+                    ErrorState::instance().set_error("STL mesh has 0 facets (empty or corrupt): " + file_path.string());
                     return MARC_E_FAIL;
                 }
                 Slic3r::ModelVolume* stlvolumeptr = modobj->add_volume(mesh);
                 if (!stlvolumeptr) {
-                    //std::cerr << "Error: Failed to add volume for file: " << file_path << std::endl;
+                    ErrorState::instance().set_error("Failed to add mesh volume for file: " + file_path.string());
                     return MARC_E_FAIL;
                 }
 
@@ -172,22 +148,23 @@ MarcErrorCode MarcAPI::updateModel()
                 stlvolumeptr->input_file = file_path.string();
                 stlvolumeptr->input_file_obj_idx = 0; // Assuming single object per file
                 stlvolumeptr->input_file_vol_idx = model.number; // Assuming single volume per object
-               
-           
 
             } catch (const std::exception& e) {
-               // std::cerr << file_path << ": " << e.what() << std::endl;
+                ErrorState::instance().set_error("Error loading STL '" + file_path.string() + "': " + e.what());
+                return MARC_E_FAIL;
+            } catch (...) {
+                ErrorState::instance().set_error("Unknown error loading STL: " + file_path.string());
                 return MARC_E_FAIL;
             }
         }
 
         if (slm_model->objects.empty()) {
-            //std::cerr << "Error: Model is empty." << std::endl;
+            ErrorState::instance().set_error("Updated model contains no objects.");
             return MARC_E_FAIL;
         }
         for (auto* obj : slm_model->objects) {
             if (!obj || obj->volumes.empty()) {
-               // std::cerr << "Error: Object has no volumes." << std::endl;
+                ErrorState::instance().set_error("Model object contains no volumes.");
                 return MARC_E_FAIL;
             }
         }
@@ -203,36 +180,23 @@ MarcErrorCode MarcAPI::updateModel()
         slm_model->arrange_objects(this->spacing);
         slm_model->repair();
 
-      
         if (this->slm_print) 
         {
-           // this->slm_print->apply_config(this->print_config);
-            //this->slm_print->apply_config(full_print_config);
             this->slm_print->set_model(*slm_model);
         }
 
-try {
-        // Read build styles
-       // std::cout << "Going to read Build Styles File: " << this->stylesfile_json << std::endl;
-        //this->slm_print->readBuildStyles(this->stylesfile_json);
-        
-        // Read SlmConfig
-       // std::cout << "Going to read SlmConfig File: " << this->configfile_json << std::endl;
-        this->slm_print->readSlmConfig(this->configfile_json);
-        this->slm_print->apply_all_configs(); // call after reading the configs as above....
-        // Step 1: Update the model
-        //if (this->updateModel() != MARC_S_OK) {
-            //std::cout << "Error: Failed to update the model." << std::endl;
-           // return MARC_E_FAIL;
-        //}
-        
-        // Rest of your method remains unchanged
-    } catch (const std::exception& e) {
-        //std::cerr << "Exception in exportSlmFile: " << e.what() << std::endl;
-        return MARC_E_FAIL;
-    }
+        try {
+            this->slm_print->readSlmConfig(this->configfile_json);
+            this->slm_print->apply_all_configs();
+        } catch (const std::exception& e) {
+            ErrorState::instance().set_error("Failed to apply SLM configuration: " + std::string(e.what()));
+            return MARC_E_FAIL;
+        } catch (...) {
+            ErrorState::instance().set_error("Unknown error applying SLM configuration.");
+            return MARC_E_FAIL;
+        }
 
-    return MARC_S_OK;
+        return MARC_S_OK;
     //} catch (const std::exception& e) {
         //std::cerr << "Exception in updateModel: " << e.what() << std::endl;
         //return MARC_E_FAIL;
@@ -243,44 +207,76 @@ try {
 }
 
 MarcErrorCode MarcAPI::exportSlmFile() {
-  
     // Step 1: Update the model
     if (this->updateModel() != MARC_S_OK) {
-       // std::cout << "Error: Failed to update the model." << std::endl;
-        return  MARC_E_FAIL;
+        return MARC_E_FAIL;
     }
-//std::cout << "updated the model." << std::endl;
-    // Step 2: Apply configuration
-   // this->slm_print->apply_config(this->print_config);
 
-    // Step 3: Validate configuration
-  
-    // Step 4: Slice the model
-   
-    //using PathList = std::vector<std::filesystem::path>;
-    std::filesystem::path outPath;
-    std::string  outputDir;
-    if (!model_paths.empty()) {
-       outPath = this->m_models.back().path;
-        
+    if (!this->slm_print) {
+        ErrorState::instance().set_error("Internal error: SlmPrint instance is null.");
+        return MARC_E_FAIL;
     }
-    else
-    {
-        outPath= getExecutableDir(); 
+
+    // Use the name of the FIRST model on the build plate for [model name]_Slice.marc
+    // and [model name]_SvgLayers_Slm
+    std::string modelName = "Model";
+    if (!this->m_models.empty() && !this->m_models.front().path.empty()) {
+        const std::string firstStem = std::filesystem::path(this->m_models.front().path).stem().string();
+        if (!firstStem.empty()) {
+            modelName = firstStem;
+        }
     }
-    outputDir= outPath.parent_path().string();
-    //std::cout << "Output Directory: " << outputDir << std::endl;
-    // Step 6: Export SVG layers
+    this->slm_print->set_model_name(modelName);
+
+    // Dynamically create the "OutPut" folder at the same level as the running .exe file (no hardcoded paths)
+    std::error_code ec;
+    std::filesystem::path exeDir = getExecutableDir();
+    if (exeDir.empty()) {
+        exeDir = std::filesystem::current_path(ec);
+        ec.clear();
+    }
+
+    std::filesystem::path outDirPath = exeDir / "OutPut";
+    std::filesystem::create_directories(outDirPath, ec);
+    if (ec) {
+        ErrorState::instance().set_error("Failed to create OutPut directory '" + outDirPath.string() + "': " + ec.message());
+        return MARC_E_FAIL;
+    }
+
+    std::filesystem::path absOutDir = std::filesystem::weakly_canonical(outDirPath, ec);
+    if (ec || absOutDir.empty()) {
+        absOutDir = outDirPath;
+    }
+    const std::string outputDir = absOutDir.string();
+
+    // Produce [model name]_Slice.marc in OutPut, then read it back to generate [model name]_SvgLayers_Slm SVGs
     try {
         this->slm_print->write_svg_layers(outputDir);
-    } catch (std::runtime_error& e) {
-        //std::cerr << "Error: Failed to export SVG layers: " << e.what() << std::endl;
-        return  MARC_E_FAIL;
+    } catch (const std::exception& e) {
+        ErrorState::instance().set_error("Failed to slice or export SLM/SVG files: " + std::string(e.what()));
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown error occurred while slicing or exporting SLM/SVG files.");
+        return MARC_E_FAIL;
     }
-  
-   // std::cout << "SLM SVG exported successfully." << std::endl;
-    
 
+    // Resolve the exact saved paths for Qt5-independent user notification
+    std::string savedMarcFile = this->slm_print->last_marc_file_path();
+    if (savedMarcFile.empty()) {
+        savedMarcFile = (absOutDir / (modelName + "_Slice.marc")).string();
+    }
+    std::string savedSvgFolder = this->slm_print->last_svg_dir_path();
+    if (savedSvgFolder.empty()) {
+        savedSvgFolder = (absOutDir / (modelName + "_SvgLayers_Slm")).string();
+    }
+
+    std::ostringstream summary;
+    summary << "DMLS slicing and .marc-based SVG export completed successfully.\n\n"
+            << "Output Directory:\n   " << absOutDir.string() << "\n\n"
+            << "1. MARC Binary Slice File:\n   " << savedMarcFile << "\n\n"
+            << "2. Layer Scan Vector SVGs (generated from .marc):\n   " << savedSvgFolder;
+
+    DllNotifier::show_info("MARC Slicer - Export Complete", summary.str());
 
     return MARC_S_OK;
 }
@@ -294,11 +290,11 @@ MarcAPI::create_build_plate()
 
     // --- Create a single ModelObject ---
     ModelObject* obj = slm_model->add_object();
-    obj->name = "BuildPlate";  // Set a name for the object
     if (!obj) {
         std::cerr << "Error: Failed to create ModelObject." << std::endl;
         return std::nullopt;
     }
+    obj->name = "BuildPlate";  // Set a name for the object
 
     for (auto& m : this->m_models)
     {
@@ -317,6 +313,10 @@ MarcAPI::create_build_plate()
 
         // --- Add mesh as a volume to the single ModelObject ---
         ModelVolume* vol = obj->add_volume(main_mesh);
+        if (!vol) {
+            std::cerr << "Error: Failed to add ModelVolume for file: " << m.path << std::endl;
+            return std::nullopt;
+        }
         vol->modifier = false;
         vol->name = m.path;  // Use the filename as the volume name
         vol->input_file = m.path; ///< Input file path
@@ -617,6 +617,7 @@ MarcErrorCode MarcAPI::duplicate_model_objects_within_bed( )
         slm_model->duplicate_objects(this->config.getInt("duplicate"), this->full_print_config.min_object_distance(), &bb);
         }
         */
+    return MARC_E_NOTIMPL;
 }
 
 
@@ -667,22 +668,23 @@ MarcErrorCode MarcAPI::duplicate_grid()
 } 
        // else if (opt_key == "center")
 MarcErrorCode MarcAPI::around_center() 
-
 {
+    if (!this->slm_model) {
+        ErrorState::instance().set_error("Cannot center model: model is not initialized.");
+        return MARC_E_FAIL;
+    }
     this->slm_model->add_default_instances();
-                // this affects instances:
-    this->slm_model->center_instances_around_point(Slic3r:: Pointf(0,0));
-                // this affects volumes:
+    this->slm_model->center_instances_around_point(Slic3r::Pointf(0, 0));
     this->slm_model->align_to_ground();
     return MARC_S_OK;
-            
 }
 MarcErrorCode MarcAPI::alignXY(const float& px,const float& py) 
 {  
-    
-            //const Pointf p{ this->config.opt<ConfigOptionPoint>("align_xy")->value };
+    if (!this->slm_model) {
+        ErrorState::instance().set_error("Cannot align model: model is not initialized.");
+        return MARC_E_FAIL;
+    }
     Slic3r::BoundingBoxf3 bb{ slm_model->bounding_box() };
-                // this affects volumes:
     for (auto* obj : slm_model->objects) {
         if (obj) {
             obj->translate(-(bb.min.x - px), -(bb.min.y - py), -bb.min.z);
@@ -693,31 +695,51 @@ MarcErrorCode MarcAPI::alignXY(const float& px,const float& py)
             
 MarcErrorCode MarcAPI::rotateZ(const float& angle)
 {
-    for (auto &o : slm_model->objects)
-                    // this affects volumes:
-        o->rotate(Geometry::deg2rad(angle), Z);
-        return MARC_S_OK;
+    if (!this->slm_model) {
+        ErrorState::instance().set_error("Cannot rotate model: model is not initialized.");
+        return MARC_E_FAIL;
+    }
+    for (auto* o : slm_model->objects) {
+        if (o) o->rotate(Geometry::deg2rad(angle), Z);
+    }
+    return MARC_S_OK;
 } 
 MarcErrorCode MarcAPI::rotateX(const float& angle) 
 {
-    for (auto &o : slm_model->objects)
-                    // this affects volumes:
-        o->rotate(Geometry::deg2rad(angle), X);
-        return MARC_S_OK;
+    if (!this->slm_model) {
+        ErrorState::instance().set_error("Cannot rotate model: model is not initialized.");
+        return MARC_E_FAIL;
+    }
+    for (auto* o : slm_model->objects) {
+        if (o) o->rotate(Geometry::deg2rad(angle), X);
+    }
+    return MARC_S_OK;
 } 
 MarcErrorCode MarcAPI::rotateY(const float& angle) 
 {      
-    for (auto &o : slm_model->objects)
-                    // this affects volumes:
-        o->rotate(Geometry::deg2rad(angle), Y);
-        return MARC_S_OK;
+    if (!this->slm_model) {
+        ErrorState::instance().set_error("Cannot rotate model: model is not initialized.");
+        return MARC_E_FAIL;
+    }
+    for (auto* o : slm_model->objects) {
+        if (o) o->rotate(Geometry::deg2rad(angle), Y);
+    }
+    return MARC_S_OK;
 } 
 MarcErrorCode MarcAPI::scale(const float& s) 
 {
-    for (auto &o : slm_model->objects)
-                    // this affects volumes:
-        o->scale(s);
-        return MARC_S_OK;
+    if (!this->slm_model) {
+        ErrorState::instance().set_error("Cannot scale model: model is not initialized.");
+        return MARC_E_FAIL;
+    }
+    if (s <= 0.0f) {
+        ErrorState::instance().set_error("Invalid scale factor (must be > 0).");
+        return MARC_E_INVALID;
+    }
+    for (auto* o : slm_model->objects) {
+        if (o) o->scale(s);
+    }
+    return MARC_S_OK;
 } 
         
 MarcErrorCode MarcAPI::scaleToFit() 
@@ -1067,10 +1089,10 @@ inline std::filesystem::path MarcAPI::getExecutableDir() {
     std::filesystem::path exePath;
 
 #if defined(_WIN32)
-    char buffer[MAX_PATH];
-    DWORD len = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) {
-        buffer[len] = '\0'; // Just in case
+    wchar_t buffer[32768];
+    DWORD len = ::GetModuleFileNameW(nullptr, buffer, 32768);
+    if (len > 0 && len < 32768) {
+        buffer[len] = L'\0';
         exePath = std::filesystem::path(buffer);
     }
 

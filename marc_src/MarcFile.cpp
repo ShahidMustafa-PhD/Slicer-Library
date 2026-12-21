@@ -4,6 +4,63 @@
 namespace fs = std::filesystem;
 
 namespace Marc {
+
+namespace {
+
+inline GeometryType thermal_to_geometry_type(Marc::ThermalSegmentType t) noexcept {
+    return static_cast<GeometryType>(100u + static_cast<uint32_t>(t));
+}
+
+std::pair<std::string, std::string> geometry_type_label_and_color(GeometryType type, GeometryCategory category) {
+    switch (type) {
+        case GeometryType::Thermal_CoreContour_Volume:               return {"Core Contour (Volume)", "black"};
+        case GeometryType::Thermal_CoreContour_Overhang:             return {"Core Contour (Overhang)", "maroon"};
+        case GeometryType::Thermal_HollowShell1Contour_Volume:       return {"Shell 1 Contour (Volume)", "blue"};
+        case GeometryType::Thermal_HollowShell1Contour_Overhang:     return {"Shell 1 Contour (Overhang)", "darkblue"};
+        case GeometryType::Thermal_HollowShell2Contour_Volume:       return {"Shell 2 Contour (Volume)", "yellow"};
+        case GeometryType::Thermal_HollowShell2Contour_Overhang:     return {"Shell 2 Contour (Overhang)", "darkgreen"};
+        case GeometryType::Thermal_CoreOverhangHatch:                return {"Core Overhang Hatch", "orange"};
+        case GeometryType::Thermal_CoreNormalHatch:                  return {"Core Normal Hatch", "green"};
+        case GeometryType::Thermal_CoreContourHatch:                 return {"Core Contour Hatch", "purple"};
+        case GeometryType::Thermal_HollowShell1OverhangHatch:        return {"Shell 1 Overhang Hatch", "pink"};
+        case GeometryType::Thermal_HollowShell1NormalHatch:          return {"Shell 1 Normal Hatch", "cyan"};
+        case GeometryType::Thermal_HollowShell1ContourHatch:         return {"Shell 1 Contour Hatch", "magenta"};
+        case GeometryType::Thermal_HollowShell2OverhangHatch:        return {"Shell 2 Overhang Hatch", "brown"};
+        case GeometryType::Thermal_HollowShell2NormalHatch:          return {"Shell 2 Normal Hatch", "gray"};
+        case GeometryType::Thermal_HollowShell2ContourHatch:         return {"Shell 2 Contour Hatch", "lime"};
+        case GeometryType::Thermal_SupportContourVolume:             return {"Support Contour (Volume)", "navy"};
+        case GeometryType::Thermal_SupportHatch:                     return {"Support Hatch", "olive"};
+        case GeometryType::Thermal_PointSequence:                    return {"Point Sequence", "teal"};
+        case GeometryType::Thermal_ExternalSupports:                 return {"External Supports", "red"};
+        case GeometryType::Thermal_CoreContourHatchOverhang:         return {"Core Contour Overhang Hatch", "coral"};
+        case GeometryType::Thermal_HollowShell1ContourHatchOverhang: return {"Shell 1 Contour Overhang Hatch", "indigo"};
+        case GeometryType::Thermal_HollowShell2ContourHatchOverhang: return {"Shell 2 Contour Overhang Hatch", "violet"};
+
+        // Legacy fallback types
+        case GeometryType::CoreHatch:        return {"Core Normal Hatch", "green"};
+        case GeometryType::OverhangHatch:    return {"Core Overhang Hatch", "orange"};
+        case GeometryType::Perimeter:        return {"Core Contour (Volume)", "black"};
+        case GeometryType::InfillPattern:    return {"Core Contour Hatch", "purple"};
+        case GeometryType::SupportStructure:
+            return (category == GeometryCategory::Hatch)
+                ? std::make_pair(std::string("Support Hatch"), std::string("olive"))
+                : std::make_pair(std::string("External Supports"), std::string("red"));
+        default:
+            return {"Scan Segment", "blue"};
+    }
+}
+
+void record_unique_legend(std::vector<std::pair<std::string, std::string>>& legend,
+                          const std::string& label,
+                          const std::string& color) {
+    for (const auto& item : legend) {
+        if (item.first == label) return;
+    }
+    legend.emplace_back(label, color);
+}
+
+} // namespace
+
 // Write binary .marc file
 bool MarcFile::writeToFile(const std::string& filename) 
 {
@@ -162,12 +219,42 @@ bool MarcFile::readFromFile(const std::string& filename)
 }
 int MarcFile::generateSvg( std::string filename)
  {
-    // Create MarcFile object and read the contents of a .marc file
-    //MarcFile marcFile;
-    //std::string filename = "test.marc";  // Replace with your actual file path
-    std::string outputDir = "../output";  // Output directory to save SVGs
+    fs::path marcPath(filename);
+    std::error_code ec;
 
-    generateSVGForMarcFile(outputDir) ;
+    // Resolve the OutPut folder dynamically from the .marc slice file location (no hardcoded paths)
+    fs::path outputRootDir = marcPath.parent_path();
+    if (outputRootDir.empty()) {
+        outputRootDir = fs::current_path(ec) / "OutPut";
+        ec.clear();
+    }
+    fs::create_directories(outputRootDir, ec);
+
+    // Derive [model name] from "[model name]_Slice.marc"
+    std::string stem = marcPath.stem().string();
+    const std::string sliceSuffix = "_Slice";
+    if (stem.size() > sliceSuffix.size() &&
+        stem.compare(stem.size() - sliceSuffix.size(), sliceSuffix.size(), sliceSuffix) == 0) {
+        stem.erase(stem.size() - sliceSuffix.size());
+    }
+    if (stem.empty()) {
+        stem = "Model";
+    }
+
+    // Build unique SVG folder name inside OutPut:
+    // [model name]_SvgLayers_Slm, or [model name]_SvgLayers_Slm_2, _3, ... if already present
+    const std::string baseFolderName = stem + "_SvgLayers_Slm";
+    fs::path svgDirPath = outputRootDir / baseFolderName;
+    int folderIndex = 2;
+    ec.clear();
+    while (fs::exists(svgDirPath, ec)) {
+        svgDirPath = outputRootDir / (baseFolderName + "_" + std::to_string(folderIndex));
+        ++folderIndex;
+        ec.clear();
+    }
+
+    this->lastGeneratedSvgDir = svgDirPath.string();
+    generateSVGForMarcFile(this->lastGeneratedSvgDir);
 
     return 0;
 }
@@ -175,10 +262,11 @@ int MarcFile::generateSvg( std::string filename)
 // Function to iterate through the layers and generate SVG for each layer
 void MarcFile::generateSVGForMarcFile(const std::string& outputDir) 
 {
-    fs::create_directories(outputDir);  // Ensure output directory exists
+    std::error_code ec;
+    fs::create_directories(outputDir, ec);  // Ensure output directory exists
 
     for (const auto& layer : m_layers) {
-        std::string outputPath = outputDir + "/layer" + std::to_string(layer.layerNumber) + ".svg";
+        std::string outputPath = (fs::path(outputDir) / ("Layer" + std::to_string(layer.layerNumber) + ".svg")).string();
         generateSVGForLayer(layer, outputPath);
     }
 }
@@ -201,28 +289,43 @@ std::string escapeXML(const std::string& text) {
 }
 
 void MarcFile::generateSVGForLayer(const Layer& layer, const std::string& outputPath) {
-   // Create a new marcToSVG object
-   Marc::marcToSVG svgGenerator(outputPath.c_str());
-       // Draw basic elements
-       Point origin; // Set origin for SVG
-       origin.x = -100;
-       origin.y = -100;
-        svgGenerator.origin = origin; // Set the origin for the SVG
-        svgGenerator.draw(origin, "red", 0.1);
-        svgGenerator.draw(origin, "none", 100);
-   // Draw all hatches, polylines, and polygons
-   for (const auto& hatch : layer.hatches) {
-       svgGenerator.draw(hatch.lines,"green",0.1); // hatch.lines should be Marc::Lines (std::vector<Marc::Line>)
-   }
-   for (const auto& polyline : layer.polylines) {
-       svgGenerator.draw(polyline,"black",0.1);
-   }
-   for (const auto& polygon : layer.polygons) {
-       svgGenerator.draw(polygon,"red",0.1);
-   }
+    // Create a new marcToSVG object
+    Marc::marcToSVG svgGenerator(outputPath.c_str());
 
-   // Close the SVG file
-   svgGenerator.Close();
+    // Draw build plate circle (centered at (0, 0)), center dot, and 5 cm scaled X/Y axes
+    svgGenerator.draw_build_plate(80.0f);
+
+    std::vector<std::pair<std::string, std::string>> legend_items;
+
+    // Draw thermal segment hatches (same colors, stroke widths, and legend labels as SvgLayers_slm)
+    for (const auto& hatch : layer.hatches) {
+        if (hatch.lines.empty()) continue;
+        const auto [label, color] = geometry_type_label_and_color(hatch.tag.type, GeometryCategory::Hatch);
+        record_unique_legend(legend_items, label, color);
+        svgGenerator.draw(hatch.lines, color, 0.025f);
+    }
+
+    // Draw thermal segment polylines (contours, overhang contours, thin fills, external support outlines)
+    for (const auto& polyline : layer.polylines) {
+        if (polyline.points.empty()) continue;
+        const auto [label, color] = geometry_type_label_and_color(polyline.tag.type, GeometryCategory::Polyline);
+        record_unique_legend(legend_items, label, color);
+        svgGenerator.draw(polyline, color, 0.02f);
+    }
+
+    // Draw any closed polygons if present in the .marc layer
+    for (const auto& polygon : layer.polygons) {
+        if (polygon.points.empty()) continue;
+        const auto [label, color] = geometry_type_label_and_color(polygon.tag.type, GeometryCategory::Polygon);
+        record_unique_legend(legend_items, label, color);
+        svgGenerator.draw(polygon, color, 0.02f);
+    }
+
+    // Draw top-right color legend
+    svgGenerator.draw_legend_box(legend_items);
+
+    // Close the SVG file
+    svgGenerator.Close();
 }
 
 void Marc::MarcFile::initialize() {
@@ -281,10 +384,10 @@ void Marc::MarcFile::addLayers(const Slic3r::PrintObject* printObject) {
         return;
     }
 
-    // Create geometry converter for transforming Slic3r types to Marc types
+    // Create geometry converter for transforming Slic3r types to Marc types (in mm, centered via _copies_shift)
     Marc::Point origin;
-    origin.x = 0.0;
-    origin.y = 0.0;
+    origin.x = -static_cast<float>(Slic3r::unscale(printObject->_copies_shift.x));
+    origin.y = -static_cast<float>(Slic3r::unscale(printObject->_copies_shift.y));
     auto converter = std::make_unique<Marc::ExportMarcSlice>(origin);
 
     // Reserve space for all layers to improve performance
@@ -340,6 +443,35 @@ void Marc::MarcFile::processLayerRegions(const Slic3r::Layer* layer, Layer& marc
     for (const Slic3r::LayerRegion* region : layer->regions) {
         if (!region) continue;
 
+        // If DMLS thermal segments (scanSegments) are populated, serialize them directly so
+        // the .marc slice file preserves all thermal segment types (identical to SvgLayers_slm).
+        if (!region->segment_hatches_.empty() || !region->segment_polylines_.empty()) {
+            for (const auto& seg_hatch : region->segment_hatches_) {
+                if (seg_hatch.hatches.empty()) continue;
+                std::vector<Marc::Line> m_lines;
+                converter->convrt(seg_hatch.hatches, m_lines);
+
+                Marc::Hatch m_hatch(thermal_to_geometry_type(seg_hatch.type));
+                m_hatch.tag.pointCount = static_cast<uint32_t>(m_lines.size() * 2);
+                m_hatch.lines = std::move(m_lines);
+                marcLayer.hatches.push_back(std::move(m_hatch));
+            }
+
+            for (const auto& seg_poly : region->segment_polylines_) {
+                if (seg_poly.polys.empty()) continue;
+                const GeometryType gtype = thermal_to_geometry_type(seg_poly.type);
+                for (const auto& poly : seg_poly.polys) {
+                    if (poly.points.empty()) continue;
+                    Marc::Polyline m_polyline(gtype);
+                    converter->convrt(poly, m_polyline);
+                    m_polyline.tag.pointCount = static_cast<uint32_t>(m_polyline.points.size());
+                    marcLayer.polylines.push_back(std::move(m_polyline));
+                }
+            }
+            continue;
+        }
+
+        // Fallback if thermal segmentation was not run on this region
         // Process hatches (primary scan lines for SLM)
         processHatches(region->hatches, marcLayer, converter);
 
@@ -375,8 +507,16 @@ void Marc::MarcFile::processHatches(const std::vector<SlmHatch>& hatches, Layer&
         std::vector<Marc::Line> m_lines;
         converter->convrt(hatch.lines(), m_lines);
 
+        // Classify hatch by surface type (Core, Overhang/Bridge, or Support)
+        GeometryType geom_type = GeometryType::CoreHatch;
+        if ((hatch.surface_type & Slic3r::stSupport) != 0) {
+            geom_type = GeometryType::SupportStructure;
+        } else if ((hatch.surface_type & Slic3r::stBridge) != 0) {
+            geom_type = GeometryType::OverhangHatch;
+        }
+
         // Create Marc hatch structure
-        Marc::Hatch m_hatch(GeometryType::CoreHatch);  // Type-safe construction
+        Marc::Hatch m_hatch(geom_type);  // Type-safe construction
         m_hatch.tag.pointCount = static_cast<uint32_t>(m_lines.size() * 2);  // 2 points per line
         m_hatch.lines = std::move(m_lines);  // Move semantics for efficiency
 

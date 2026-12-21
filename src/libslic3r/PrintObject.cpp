@@ -2197,6 +2197,11 @@ void PrintObject::generate_support_geometry(
             }
             
             LayerRegion* layerm = layer.regions[region_id];
+            layerm->support_surfaces.clear();
+            layerm->hatches.erase(
+                std::remove_if(layerm->hatches.begin(), layerm->hatches.end(),
+                    [](const SlmHatch& h) { return (h.surface_type & stSupport) != 0; }),
+                layerm->hatches.end());
             
             // Get pillar parameters for this region
             const coordf_t base_radius = this->jconfig.support_material_pillar_size / 2.0;
@@ -2269,10 +2274,10 @@ void PrintObject::generate_support_geometry(
                 // Remove support from model areas
                 support_polys = diff_ex(support_polys, model_with_clearance, true);
                 
-                // Add to layer's support surfaces - use the correct surface type constant
+                // Add to layer's support surfaces and generate DMLS support hatches inside them
                 if (!support_polys.empty()) {
-                    // Use stInternal + some flag to indicate support, or define stSupport in SurfaceType enum
-                    layerm->support_surfaces.set(support_polys, stSupport);  // temporary: use stInternal instead of stSupport
+                    layerm->support_surfaces.set(support_polys, stSupport);
+                    layerm->make_support_hatches();
                 }
             }
         }

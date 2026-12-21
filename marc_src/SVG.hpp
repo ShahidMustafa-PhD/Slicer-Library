@@ -7,6 +7,9 @@
 #include "../libslic3r/TriangleMesh.hpp"
 #include "../libslic3r/Surface.hpp"
 #include <filesystem>
+#include <utility>
+#include <vector>
+#include <string>
 namespace Marc {
 
 class SVG
@@ -19,20 +22,23 @@ class SVG
     Slic3r::Point origin;
 
     SVG(const char* afilename) :
-    arrows(false), fill("grey"), stroke("black"), flipY(false), filename(afilename), origin()
+    arrows(false), fill("grey"), stroke("black"), flipY(false), filename(afilename), origin(), f(nullptr)
     { open(filename); }
 
 SVG(const char* afilename, const BoundingBox &bbox, const coord_t bbox_offset = scale_(1.), bool aflipY = false) : 
-    arrows(false), fill("grey"), stroke("black"), flipY(aflipY), filename(afilename), origin(bbox.min - Slic3r::Point(bbox_offset, bbox_offset))
+    arrows(false), fill("grey"), stroke("black"), flipY(aflipY), filename(afilename), origin(bbox.min - Slic3r::Point(bbox_offset, bbox_offset)), f(nullptr)
     { open(filename, bbox, bbox_offset, aflipY); }
 
 SVG(const std::string &filename) :
-    arrows(false), fill("grey"), stroke("black"), flipY(false), filename(filename), origin()
+    arrows(false), fill("grey"), stroke("black"), flipY(false), filename(filename), origin(), f(nullptr)
     { open(filename); }
 
 SVG(const std::string &filename, const BoundingBox &bbox, const coord_t bbox_offset = scale_(1.), bool aflipY = false) : 
-    arrows(false), fill("grey"), stroke("black"), flipY(aflipY), filename(filename), origin(bbox.min - Slic3r::Point(bbox_offset, bbox_offset))
+    arrows(false), fill("grey"), stroke("black"), flipY(aflipY), filename(filename), origin(bbox.min - Slic3r::Point(bbox_offset, bbox_offset)), f(nullptr)
     { open(filename, bbox, bbox_offset, aflipY); }
+
+    SVG(const SVG&) = delete;
+    SVG& operator=(const SVG&) = delete;
 
 ~SVG() { if (f != NULL) Close(); }
 
@@ -78,13 +84,15 @@ SVG(const std::string &filename, const BoundingBox &bbox, const coord_t bbox_off
 
     void draw_text(const Point &pt, const char *text, const char *color);
     void draw_legend(const Point &pt, const char *text, const char *color);
+    void draw_build_plate(float radius_mm = 80.0f);
+    void draw_legend_box(const std::vector<std::pair<std::string, std::string>>& items);
     void layer_section_start(const char *text);
 	void layer_section_end();
     void Close();
     
     private:
     //std::string filename;
-    FILE* f;
+    FILE* f = nullptr;
     
     void path(const std::string &d, bool fill, coordf_t stroke_width, const float fill_opacity);
     std::string get_path_d(const Slic3r::MultiPoint &mp, bool closed = false) const;

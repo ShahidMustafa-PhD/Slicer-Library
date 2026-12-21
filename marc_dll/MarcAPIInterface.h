@@ -99,6 +99,11 @@ MARC_API GuiDataArray get_models(MarcHandle handle);
 // Frees memory allocated for a ModelArray returned by get_models()
 MARC_API MarcErrorCode free_model_array(GuiDataArray array);
 
+// Optional alert controls (additive; existing GUI code does not need to call these)
+typedef void (*MarcAlertCallback)(int severity, const char* title, const char* message);
+MARC_API void set_ui_alerts_enabled(int enabled);
+MARC_API void register_alert_callback(MarcAlertCallback callback);
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

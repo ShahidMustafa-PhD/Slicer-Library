@@ -123,6 +123,7 @@ class LayerRegion
     double infill_area_threshold() const;
 
     void make_hatches(const Surface &surface);
+    void make_support_hatches();
     Lines generate_fill_lines(const BoundingBox& bbox ) const;
     private:
     /// Pointer to associated Layer

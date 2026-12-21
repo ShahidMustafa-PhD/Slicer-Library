@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.9)
+cmake_minimum_required(VERSION 4.0)
 project(mardll LANGUAGES C CXX)
 
 # ============================================================================
@@ -80,9 +80,9 @@ set(CMAKE_PREFIX_PATH "C:/msys64/mingw64")
 # ============================================================================
 # Boost - SET VARIABLES BEFORE find_package
 # ============================================================================
-set(BOOST_ROOT "C:/Dev/Boost-mingw-static")
-set(BOOST_INCLUDEDIR "C:/Dev/Boost-mingw-static/include")
-set(BOOST_LIBRARYDIR "C:/Dev/Boost-mingw-static/lib")
+#set(BOOST_ROOT "C:/Dev/Boost-mingw-static")
+#set(BOOST_INCLUDEDIR "C:/Dev/Boost-mingw-static/include")
+#set(BOOST_LIBRARYDIR "C:/Dev/Boost-mingw-static/lib")
 
 # Set policies BEFORE find_package
 if(POLICY CMP0074)
@@ -110,11 +110,17 @@ if(NOT Boost_FOUND)
     message(STATUS "Boost libraries not found via find_package, using manual paths")
     
     set(Boost_FOUND TRUE)
-    set(Boost_INCLUDE_DIRS "C:/Dev/Boost-mingw-static/include")
-    
-    # Manually set library paths matching your Boost build
-    set(Boost_SYSTEM_LIBRARY "C:/Dev/Boost-mingw-static/lib/libboost_system-gcc15-mt-x64-1_86.a")
-    set(Boost_FILESYSTEM_LIBRARY "C:/Dev/Boost-mingw-static/lib/libboost_filesystem-gcc15-mt-x64-1_86.a")
+    set(Boost_INCLUDE_DIRS "C:/Dev/Boost-mingw-static/include/boost-1_86")
+    set(Boost_VERSION "1.86")
+
+    # Manually set paths for the GCC 16 MinGW static Boost build
+    if(CMAKE_BUILD_TYPE MATCHES "Debug")
+        set(BOOST_VARIANT "mgw16-mt-sd-x64-1_86")
+    else()
+        set(BOOST_VARIANT "mgw16-mt-s-x64-1_86")
+    endif()
+    set(Boost_SYSTEM_LIBRARY "C:/Dev/Boost-mingw-static/lib/libboost_system-${BOOST_VARIANT}.a")
+    set(Boost_FILESYSTEM_LIBRARY "C:/Dev/Boost-mingw-static/lib/libboost_filesystem-${BOOST_VARIANT}.a")
     
     set(Boost_LIBRARIES
         ${Boost_SYSTEM_LIBRARY}
@@ -130,7 +136,7 @@ else()
 endif()
 
 # Optional: Check for nowide
-if(NOT (${Boost_VERSION_STRING} VERSION_LESS "1.74.0"))
+if(DEFINED Boost_VERSION AND NOT Boost_VERSION VERSION_LESS "1.74.0")
     message(STATUS "Boost version >= 1.74.0: Nowide support available")
     set(BOOST_NOWIDE_FOUND ON)
 endif()
@@ -317,6 +323,7 @@ if(MARC_LIBRARY)
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/MarcAPI.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/Logger.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/ErrorState.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/DllNotifier.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/slmHatches.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/scanSegments.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marcAPI_manager/MarcAPIManager.cpp
@@ -330,6 +337,9 @@ if(MARC_LIBRARY)
         POSITION_INDEPENDENT_CODE ON
     )
     target_link_libraries(marc PRIVATE slic3r ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+    if(WIN32)
+        target_link_libraries(marc PUBLIC user32)
+    endif()
 endif()
 
 # ============================================================================
@@ -349,7 +359,7 @@ if(MARC_API)
     set(LIBDLL ${CMAKE_CURRENT_SOURCE_DIR}/marc_dll)
 
     add_library(marcapi SHARED
-        ${LIBDLL}/MarcAPIInterface.cpp
+        ${LIBDLL}/MarcApIInterface.cpp
         ${LIBDLL}/MarcAPIInterface.h
     )
 
@@ -361,6 +371,9 @@ if(MARC_API)
         WINDOWS_EXPORT_ALL_SYMBOLS ON
     )
     target_link_libraries(marcapi PRIVATE marc ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+    if(WIN32)
+        target_link_libraries(marcapi PRIVATE user32)
+    endif()
 endif()
 
 # ============================================================================

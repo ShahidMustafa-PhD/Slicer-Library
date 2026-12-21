@@ -55,12 +55,12 @@
         
 
     
-       std::vector<std::filesystem::path> model_paths;
-std::filesystem::path filePath = "C:/Projects/DMLSV_DLL/Test/femure.STL";
+std::vector<std::filesystem::path> model_paths;
+std::filesystem::path filePath = "D:/Slicer-Library/Test/Models/femure.STL";
 model_paths.push_back(filePath);
     
     
-filePath =  "C:/Projects/DMLSV_DLL/Test/femure.ini";
+filePath =  "D:/Slicer-Library/Test/Models/femure.ini";
 std::vector<std::filesystem::path> config_paths;
 config_paths.push_back(filePath);
 
