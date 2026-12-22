@@ -630,6 +630,10 @@ Print::add_model_object(ModelObject* model_object, int idx)
     for (ModelVolumePtrs::const_iterator v_i = model_object->volumes.begin(); v_i != model_object->volumes.end(); ++v_i) {
         size_t volume_id = v_i - model_object->volumes.begin();
         ModelVolume* volume = *v_i;
+
+        // Generated 3D support meshes are never sliced as part regions
+        // (they are co-sliced separately with a dedicated support scan strategy).
+        if (volume->is_support_mesh()) continue;
         
         // get the config applied to this volume
        // PrintRegionConfig config = this->_region_config_from_model_volume(*volume);
