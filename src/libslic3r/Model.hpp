@@ -493,6 +493,11 @@ class ModelObject
     ~ModelObject();
 };
 
+/// Semantic role of a ModelVolume on the build plate.
+/// Part (default) = printable model geometry; Modifier = legacy modifier volume;
+/// SupportMesh = procedurally generated 3D DMLS support mesh (never sliced as a part region).
+enum class VolumeRole : unsigned char { Part = 0, Modifier = 1, SupportMesh = 2 };
+
 /// An object STL, or a modifier volume, over which a different set of parameters shall be applied.
 /// ModelVolume instances are owned by a ModelObject.
 class ModelVolume
@@ -524,6 +529,9 @@ class ModelVolume
     int input_file_vol_idx; ///< Input file volume index
     
     bool modifier;  ///< Is it an object to be printed, or a modifier volume?
+
+    VolumeRole role = VolumeRole::Part; ///< Part (default), Modifier, or generated SupportMesh
+    bool is_support_mesh() const { return this->role == VolumeRole::SupportMesh; }
 
     /// Get the parent object owning this modifier volume.
     /// \return ModelObject* pointer to the owner ModelObject

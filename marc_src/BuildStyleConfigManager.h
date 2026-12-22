@@ -95,10 +95,10 @@ public:
                 return false;
             }
 
-            // Parse JSON with error handling
+            // Parse JSON with error handling (ignore_comments=true supports // and /* */ comments)
             nlohmann::json jsonData;
             try {
-                input >> jsonData;
+                jsonData = nlohmann::json::parse(input, nullptr, true, /*ignore_comments=*/true);
             } catch (const std::exception& e) {
                 std::cerr << "Error parsing JSON: " << e.what() << std::endl;
                 input.close();
@@ -183,7 +183,7 @@ namespace Marc {
 
                 nlohmann::json j;
                 try {
-                    file >> j;
+                    j = nlohmann::json::parse(file, nullptr, true, /*ignore_comments=*/true);
                 } catch (const std::exception& e) {
                     std::cerr << "Error parsing JSON: " << e.what() << std::endl;
                     file.close();
@@ -199,10 +199,10 @@ namespace Marc {
             }
         }
 
-        // Load config from JSON string
+        // Load config from JSON string (supports // and /* */ comments)
         static bool loadFromString(const std::string& json_str, SlmConfig& config) {
             try {
-                nlohmann::json j = nlohmann::json::parse(json_str);
+                nlohmann::json j = nlohmann::json::parse(json_str, nullptr, true, /*ignore_comments=*/true);
                 return loadFromJson(j, config);
             }
             catch (const std::exception& e) {
@@ -256,6 +256,47 @@ namespace Marc {
             getValueIfExists(j, "support_material_max_layers", config.support_material_max_layers);
             getValueIfExists(j, "support_material_enforce_layers", config.support_material_enforce_layers);
             getValueIfExists(j, "support_material_threshold", config.support_material_threshold);
+
+            // 3D MESH-BASED DMLS SUPPORT SETTINGS (Additive & 100% Backward-Compatible)
+            getValueIfExists(j, "support_3d_mesh_enabled", config.support_3d_mesh_enabled);
+            getValueIfExists(j, "support_type", config.support_type);
+            getValueIfExists(j, "support_pillar_shape", config.support_pillar_shape);
+            getValueIfExists(j, "support_overhang_angle", config.support_overhang_angle);
+            getValueIfExists(j, "support_buildplate_only", config.support_buildplate_only);
+            getValueIfExists(j, "support_detect_sharp_edges", config.support_detect_sharp_edges);
+            getValueIfExists(j, "support_detect_local_minima", config.support_detect_local_minima);
+            getValueIfExists(j, "support_min_island_area", config.support_min_island_area);
+
+            getValueIfExists(j, "support_pillar_diameter", config.support_pillar_diameter);
+            getValueIfExists(j, "support_min_pillar_diameter", config.support_min_pillar_diameter);
+            getValueIfExists(j, "support_pillar_spacing", config.support_pillar_spacing);
+            getValueIfExists(j, "support_edge_offset", config.support_edge_offset);
+            getValueIfExists(j, "support_xy_clearance", config.support_xy_clearance);
+            getValueIfExists(j, "support_circle_facets", config.support_circle_facets);
+
+            getValueIfExists(j, "support_tip_diameter", config.support_tip_diameter);
+            getValueIfExists(j, "support_tip_height", config.support_tip_height);
+            getValueIfExists(j, "support_tooth_penetration", config.support_tooth_penetration);
+            getValueIfExists(j, "support_bottom_teeth_enabled", config.support_bottom_teeth_enabled);
+            getValueIfExists(j, "support_base_diameter", config.support_base_diameter);
+            getValueIfExists(j, "support_base_height", config.support_base_height);
+
+            getValueIfExists(j, "support_xy_overlap", config.support_xy_overlap);
+            getValueIfExists(j, "support_contour_enabled", config.support_contour_enabled);
+            getValueIfExists(j, "support_hatch_spacing", config.support_hatch_spacing);
+            getValueIfExists(j, "support_hatch_angle", config.support_hatch_angle);
+            getValueIfExists(j, "support_hatch_rotation", config.support_hatch_rotation);
+            getValueIfExists(j, "support_scan_first", config.support_scan_first);
+
+            getValueIfExists(j, "support_build_style_id", config.support_build_style_id);
+            getValueIfExists(j, "support_laser_power", config.support_laser_power);
+            getValueIfExists(j, "support_laser_speed", config.support_laser_speed);
+            getValueIfExists(j, "support_export_mesh", config.support_export_mesh);
+            getValueIfExists(j, "support_export_low_res", config.support_export_low_res);
+            getValueIfExists(j, "support_export_circle_facets", config.support_export_circle_facets);
+            getValueIfExists(j, "support_export_part_mesh", config.support_export_part_mesh);
+
+            config.validate_and_clamp_support_params();
             
             return true;
         }

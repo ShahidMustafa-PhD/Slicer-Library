@@ -42,12 +42,17 @@ namespace Marc {
     const std::string& model_name() const { return model_name_; }
     const std::string& last_marc_file_path() const { return last_marc_file_path_; }
     const std::string& last_svg_dir_path() const { return last_svg_dir_path_; }
+    const std::string& last_support_stl_path() const { return last_support_stl_path_; }
+    const std::string& last_part_stl_path() const { return last_part_stl_path_; }
+    const SlmConfig& slm_config() const { return jconfig; }
 
    private:
     Slic3r::PrintObject* object;
     std::string model_name_ = "Model";
     std::string last_marc_file_path_;
     std::string last_svg_dir_path_;
+    std::string last_support_stl_path_;
+    std::string last_part_stl_path_;
     std::vector<BuildStyle> buildStyles;
     SlmConfig jconfig;
     std::string role_color(const Slic3r::ExtrusionEntity* entity) const;

@@ -280,6 +280,16 @@ add_library(slic3r STATIC
     ${LIBDIR}/libslic3r/miniz_extension.cpp
     ${LIBDIR}/libslic3r/MeshOrientationOptimizer.cpp
     ${LIBDIR}/libslic3r/SlmHatch.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/MeshBVH.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/OverhangDetector.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/SupportMeshBuilder.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/PillarSupportGenerator.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/TreeSupportGenerator.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/BlockSupportGenerator.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/ContourSupportGenerator.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/GussetSupportGenerator.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/SupportScanStrategy.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/PrintObjectSupportMesh.cpp
 )
 
 target_compile_features(slic3r PUBLIC cxx_std_17)

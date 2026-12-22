@@ -1001,6 +1001,7 @@ PrintObject::_slice_region(size_t region_id, std::vector<float> z, bool modifier
         const ModelVolume &volume = *(object.volumes[i]);
 
         if (volume.modifier != modifier) continue;
+        if (volume.is_support_mesh()) continue; // 3D support meshes are co-sliced separately
 
         //perform optimizations here...
         
@@ -1554,8 +1555,14 @@ PrintObject::generate_support_material()
     if (_print->status_cb != nullptr)
         _print->status_cb(85, "Generating support material");
 
-    // Call the new support structure generation method for SLM printing
-    this->generate_support_structure();
+    if (jconfig.support_material && jconfig.support_3d_mesh_enabled) {
+        // 3D mesh-based DMLS supports: procedural watertight support mesh,
+        // co-sliced at the exact layer Z heights (anchor + part layers).
+        this->generate_3d_support_mesh();
+    } else {
+        // Legacy 2D support structure generation (preserved unchanged)
+        this->generate_support_structure();
+    }
 
     this->state.set_done(posSupportMaterial);
 

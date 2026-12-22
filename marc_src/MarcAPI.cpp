@@ -269,12 +269,31 @@ MarcErrorCode MarcAPI::exportSlmFile() {
     if (savedSvgFolder.empty()) {
         savedSvgFolder = (absOutDir / (modelName + "_SvgLayers_Slm")).string();
     }
+    const std::string savedSupportStl = this->slm_print->last_support_stl_path();
+    const std::string savedPartStl    = this->slm_print->last_part_stl_path();
+    const SlmConfig& activeCfg        = this->slm_print->slm_config();
 
     std::ostringstream summary;
     summary << "DMLS slicing and .marc-based SVG export completed successfully.\n\n"
             << "Output Directory:\n   " << absOutDir.string() << "\n\n"
             << "1. MARC Binary Slice File:\n   " << savedMarcFile << "\n\n"
             << "2. Layer Scan Vector SVGs (generated from .marc):\n   " << savedSvgFolder;
+
+    if (!savedSupportStl.empty()) {
+        summary << "\n\n3. 3D Support Structure Mesh (" << activeCfg.support_type
+                << (activeCfg.support_export_low_res ? ", low-res STL" : ", full-res STL")
+                << "):\n   " << savedSupportStl;
+        if (!savedPartStl.empty()) {
+            summary << "\n\n4. Elevated Part Visualization Mesh (.stl):\n   " << savedPartStl;
+        }
+    } else if (activeCfg.support_export_mesh) {
+        if (!activeCfg.support_material || !activeCfg.support_3d_mesh_enabled) {
+            summary << "\n\n3. 3D Support Structure Mesh (.stl):\n   Not exported (set both "
+                       "\"support_material\": true and \"support_3d_mesh_enabled\": true in configuration JSON).";
+        } else {
+            summary << "\n\n3. 3D Support Structure Mesh (.stl):\n   No overhanging support geometry was needed.";
+        }
+    }
 
     DllNotifier::show_info("MARC Slicer - Export Complete", summary.str());
 

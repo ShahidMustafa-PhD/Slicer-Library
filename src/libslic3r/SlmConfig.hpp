@@ -1,10 +1,11 @@
 #ifndef slic3r_SLMCONFIG_hpp_
 #define slic3r_SLMCONFIG_hpp_
 
+#include <algorithm>
+#include <cmath>
 #include <string>
-namespace Slic3r {
 
-#include <string>
+namespace Slic3r {
 
 struct SlmConfig {
     // CONSTANT
@@ -106,12 +107,75 @@ struct SlmConfig {
     int support_material_max_layers = 10;
     int support_material_enforce_layers = 10;
      double support_material_threshold = 45;
+
+    // =========================================================================
+    // 3D MESH-BASED DMLS SUPPORT SETTINGS (Additive & 100% Backward-Compatible)
+    // =========================================================================
+    bool support_3d_mesh_enabled = false;       // Master toggle (false fallback when omitted in legacy JSON)
+    std::string support_type = "pillar";        // "pillar", "block", "tree", "contour", "gusset"
+    std::string support_pillar_shape = "cylinder"; // "cylinder", "square", "cross"
+    double support_overhang_angle = 45.0;       // Critical self-supporting angle from horizontal XY plane (deg)
+    bool support_buildplate_only = false;       // Suppress part-to-part supports when true
+    bool support_detect_sharp_edges = true;     // Detect 1D downward crease/ridge edges
+    bool support_detect_local_minima = true;    // Unconditionally anchor 0D floating island minima
+    double support_min_island_area = 0.15;      // Minimum patch area for multi-pillar grid (mm^2)
+
+    double support_pillar_diameter = 1.2;       // Main shaft diameter (mm)
+    double support_min_pillar_diameter = 0.6;   // Minimum shaft diameter near walls / tiny islands (mm)
+    double support_pillar_spacing = 2.5;        // Hexagonal center-to-center pitch (mm)
+    double support_edge_offset = 0.35;          // Inward offset of rim pillars from overhang boundary (mm)
+    double support_xy_clearance = 0.6;          // Minimum lateral clearance from adjacent part walls (mm)
+    int support_circle_facets = 16;             // Tessellation facets per cylindrical ring
+
+    double support_tip_diameter = 0.45;         // Breakaway neck diameter at part contact (mm)
+    double support_tip_height = 1.2;            // Conical taper height from shaft to tip (mm)
+    double support_tooth_penetration = 0.10;    // 3D axial Z-penetration into part skin (mm)
+    bool support_bottom_teeth_enabled = true;   // Conical breakaway tip at lower upskin on part-to-part supports
+    double support_base_diameter = 2.2;         // Flared foot diameter on build plate Z = 0 (mm)
+    double support_base_height = 1.0;           // Flared foot height on build plate Z = 0 (mm)
+
+    double support_xy_overlap = 0.05;           // Controlled 2D radial melt-pool overlap into part skin (mm)
+    bool support_contour_enabled = true;        // Emit 1 single SupportContourVolume loop per support island
+    double support_hatch_spacing = 0.18;        // Dedicated coarser laser hatch spacing for supports (mm)
+    double support_hatch_angle = 45.0;          // Base support hatch angle on layer 0 (deg)
+    double support_hatch_rotation = 67.0;       // Per-layer hatch rotation increment for supports (deg)
+    bool support_scan_first = true;             // Scan support segments before part contours/hatches on each layer
+
+    int support_build_style_id = 2;             // BuildStyle ID reference (not serialized into .marc binary)
+    double support_laser_power = 140.0;         // Target laser power in W (config/runtime metadata only)
+    double support_laser_speed = 1100.0;        // Target laser speed in mm/s (config/runtime metadata only)
+    bool support_export_mesh = false;           // Export watertight OutPut/[model]_Supports_[type].stl before slicing
+    bool support_export_low_res = true;         // Export lightweight low-resolution STL for fast 3D visualization
+    int support_export_circle_facets = 6;       // Facet sides per ring in low-res exported STL (4..32)
+    bool support_export_part_mesh = false;      // Optionally export OutPut/[model]_Part_Elevated.stl alongside supports
+
+    void validate_and_clamp_support_params() noexcept {
+        const double safe_beam = std::max(0.02, beam_diameter);
+        support_overhang_angle      = std::clamp(support_overhang_angle, 0.0, 80.0);
+        support_min_island_area     = std::clamp(support_min_island_area, 0.01, 25.0);
+        support_pillar_diameter     = std::clamp(support_pillar_diameter, std::max(0.3, 3.0 * safe_beam), 8.0);
+        support_min_pillar_diameter = std::clamp(support_min_pillar_diameter, std::max(0.25, 2.5 * safe_beam), support_pillar_diameter);
+        support_pillar_spacing      = std::clamp(support_pillar_spacing, std::max(0.8, support_pillar_diameter * 1.15), 15.0);
+        support_edge_offset         = std::clamp(support_edge_offset, 0.0, 3.0);
+        support_xy_clearance        = std::clamp(support_xy_clearance, 0.10, 5.0);
+        support_circle_facets       = std::clamp(support_circle_facets, 4, 64);
+        support_export_circle_facets = std::clamp(support_export_circle_facets, 4, 32);
+
+        support_tip_diameter        = std::clamp(support_tip_diameter, std::max(0.18, 2.0 * safe_beam), support_pillar_diameter);
+        support_tip_height          = std::clamp(support_tip_height, 0.20, 6.0);
+        support_tooth_penetration   = std::clamp(support_tooth_penetration, 0.0, 0.60);
+        support_base_diameter       = std::clamp(support_base_diameter, support_pillar_diameter, 10.0);
+        support_base_height         = std::clamp(support_base_height, 0.0, 6.0);
+
+        support_xy_overlap          = std::clamp(support_xy_overlap, 0.0, 0.30);
+        support_hatch_spacing       = std::clamp(support_hatch_spacing, std::max(0.03, 0.5 * safe_beam), 1.5);
+        if (!std::isfinite(support_hatch_angle))    support_hatch_angle = 45.0;
+        if (!std::isfinite(support_hatch_rotation)) support_hatch_rotation = 67.0;
+        support_laser_power         = std::clamp(support_laser_power, 10.0, 2000.0);
+        support_laser_speed         = std::clamp(support_laser_speed, 10.0, 10000.0);
+    }
 };
 
-
-
-};
-
-
+} // namespace Slic3r
 
 #endif

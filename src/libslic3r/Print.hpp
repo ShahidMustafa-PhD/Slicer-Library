@@ -172,6 +172,14 @@ class PrintObject
     /// Initialize and generate support material.
     void generate_support_material();
 
+    /// 3D mesh-based DMLS support pipeline (OverhangDetector -> PillarSupportGenerator ->
+    /// watertight TriangleMesh -> exact-Z co-slicing -> SupportScanStrategy).
+    void generate_3d_support_mesh();
+
+    /// Last generated watertight 3D support mesh in slice coordinates
+    /// (XY relative to _copies_shift, Z = 0 on the build plate). Empty if not generated.
+    TriangleMesh support_mesh_3d;
+
     /// Generate perimeters for this PrintObject.
     void make_perimeters();
 
@@ -244,6 +252,12 @@ class Print
     public:
     SlmConfig jconfig;
     void apply_slm_config(const SlmConfig& slm_config);
+
+    /// Output directory and model name used for the optional [model]_Supports_[type].stl export.
+    std::string support_export_dir;
+    std::string support_model_name;
+    std::string support_exported_stl_path;
+    std::string support_exported_part_stl_path;
     //PrintConfig config;
     //PrintObjectConfig default_object_config;
     //PrintRegionConfig default_region_config;

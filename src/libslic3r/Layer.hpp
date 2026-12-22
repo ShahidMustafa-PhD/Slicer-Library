@@ -105,6 +105,11 @@ class LayerRegion
     std::vector<SlmHatch> hatches;
 	std::vector<Marc::ScanSegmentHatch> segment_hatches_;// newly created data structure for slm hatches
     std::vector<Marc::ScanSegmentPolyline> segment_polylines_;// newly created data structure for slm plylines
+
+    // 3D mesh-based DMLS support output (populated only when support_3d_mesh_enabled)
+    bool support_3d_generated = false;      ///< true when supports on this region come from the 3D mesh pipeline
+    Polylines support_contour_polylines;    ///< single border loops -> Marc::SupportContourVolume
+    Lines support_point_exposures;          ///< micro-tip short exposures -> Marc::PointSequence
     // slm data ends here
     
     /// Flow object which provides methods to predict material spacing.

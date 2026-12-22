@@ -586,7 +586,7 @@ ModelObject::update_bounding_box()
 //    this->_bounding_box = this->mesh().bounding_box();
     BoundingBoxf3 raw_bbox;
     for (ModelVolumePtrs::const_iterator v = this->volumes.begin(); v != this->volumes.end(); ++v) {
-        if ((*v)->modifier) continue;
+        if ((*v)->modifier || (*v)->is_support_mesh()) continue;
         raw_bbox.merge((*v)->bounding_box());
     }
     BoundingBoxf3 bb;
@@ -633,7 +633,7 @@ ModelObject::raw_mesh() const
 {
     TriangleMesh mesh;
     for (ModelVolumePtrs::const_iterator v = this->volumes.begin(); v != this->volumes.end(); ++v) {
-        if ((*v)->modifier) continue;
+        if ((*v)->modifier || (*v)->is_support_mesh()) continue;
         mesh.merge((*v)->mesh);
     }
     return mesh;
@@ -646,7 +646,7 @@ ModelObject::raw_bounding_box() const
     if (this->instances.empty()) CONFESS("Can't call raw_bounding_box() with no instances");
     TransformationMatrix trafo = this->instances.front()->get_trafo_matrix(true);
     for (ModelVolumePtrs::const_iterator v = this->volumes.begin(); v != this->volumes.end(); ++v) {
-        if ((*v)->modifier) continue;
+        if ((*v)->modifier || (*v)->is_support_mesh()) continue;
         bb.merge((*v)->get_transformed_bounding_box(trafo));
     }
     return bb;
@@ -660,7 +660,7 @@ ModelObject::instance_bounding_box(size_t instance_idx) const
     if (this->instances.size()<=instance_idx) CONFESS("Can't call instance_bounding_box(index) with insufficient amount of instances");
     TransformationMatrix trafo = this->instances[instance_idx]->get_trafo_matrix(true);
     for (ModelVolumePtrs::const_iterator v = this->volumes.begin(); v != this->volumes.end(); ++v) {
-        if ((*v)->modifier) continue;
+        if ((*v)->modifier || (*v)->is_support_mesh()) continue;
         bb.merge((*v)->get_transformed_bounding_box(trafo));
     }
     return bb;
@@ -689,7 +689,7 @@ ModelObject::align_to_ground()
 {
 	BoundingBoxf3 bb;
 	for (const ModelVolume* v : this->volumes)
-		if (!v->modifier)
+		if (!v->modifier && !v->is_support_mesh())
 			bb.merge(v->bounding_box());
     
     this->translate(0, 0, -bb.min.z);
@@ -702,7 +702,7 @@ ModelObject::center_around_origin()
     // center this object around the origin
 	BoundingBoxf3 bb;
 	for (ModelVolumePtrs::const_iterator v = this->volumes.begin(); v != this->volumes.end(); ++v)
-		if (! (*v)->modifier)
+		if (! (*v)->modifier && !(*v)->is_support_mesh())
 			bb.merge((*v)->bounding_box());
     
     // first align to origin on XYZ
@@ -1125,6 +1125,7 @@ ModelVolume::ModelVolume(ModelObject* object, const ModelVolume &other)
     input_file_obj_idx(other.input_file_obj_idx),
     input_file_vol_idx(other.input_file_vol_idx),
     modifier(other.modifier),
+    role(other.role),
     object(object)
 {
     this->material_id(other.material_id());
@@ -1144,6 +1145,7 @@ ModelVolume::swap(ModelVolume &other)
     std::swap(this->trafo,      other.trafo);
     //std::swap(this->config,     other.config);
     std::swap(this->modifier,   other.modifier);
+    std::swap(this->role,       other.role);
 	
 	std::swap(this->input_file,            other.input_file);
 	std::swap(this->input_file_obj_idx,    other.input_file_obj_idx);

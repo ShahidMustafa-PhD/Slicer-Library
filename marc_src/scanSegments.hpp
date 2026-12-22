@@ -30,6 +30,12 @@ private:
     void segment_perimeters_region(Slic3r::LayerRegion* region);
     void segment_fills_region(Slic3r::LayerRegion* region);
     void segment_support_surfaces_region(Slic3r::LayerRegion* region);
+    void segment_3d_support_polylines_region(Slic3r::LayerRegion* region);
+
+    void collect_extrusion_entity(const Slic3r::ExtrusionEntity* entity,
+                                  Slic3r::LayerRegion* region,
+                                  bool override_type,
+                                  Marc::ThermalSegmentType forced_type);
 
     void segment_support_layer(const Slic3r::SupportLayer* layer);
 

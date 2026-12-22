@@ -36,16 +36,34 @@ void scanSegments::segment_layer_regions(const Slic3r::LayerRegionPtrs& regions)
     for (Slic3r::LayerRegion* region : regions) {
         if (!region) continue;
         segment_hatches_region(region);
-        segment_perimeters_region(region);
-        segment_fills_region(region);
-        segment_support_surfaces_region(region);
+
+        if (region->support_3d_generated) {
+            // Route 3D support border contours (SupportContourVolume) & micro-tip exposures (PointSequence),
+            // respecting support_scan_first relative to part contours and thin fills.
+            if (m_cfg.support_scan_first) {
+                segment_3d_support_polylines_region(region);
+                segment_perimeters_region(region);
+                segment_fills_region(region);
+            } else {
+                segment_perimeters_region(region);
+                segment_fills_region(region);
+                segment_3d_support_polylines_region(region);
+            }
+        } else {
+            // 100% baseline execution path when 3D support mesh pipeline is not active on this region
+            segment_perimeters_region(region);
+            segment_fills_region(region);
+            segment_support_surfaces_region(region);
+        }
     }
 }
 
 void scanSegments::segment_hatches_region(Slic3r::LayerRegion* region)
 {
-    // Ensure support surfaces have hatches generated if not already present
-    if (!region->support_surfaces.surfaces.empty()) {
+    // Legacy 2D support fallback: generate hatches for 2D support_surfaces if not already built.
+    // Skipped when support_3d_generated is true because SupportScanStrategy already produced
+    // dedicated support hatches (or intentionally omitted hatches on micro-tips).
+    if (!region->support_3d_generated && !region->support_surfaces.surfaces.empty()) {
         bool has_support_hatches = false;
         for (const Slic3r::SlmHatch& h : region->hatches) {
             if ((h.surface_type & Slic3r::stSupport) != 0) {
@@ -59,7 +77,30 @@ void scanSegments::segment_hatches_region(Slic3r::LayerRegion* region)
     }
 
     if (region->hatches.empty()) return;
-    // Map SLM hatches into Marc::ScanSegment items attached to the region
+
+    // When 3D mesh supports and support_scan_first are active, emit SupportHatch segments
+    // ahead of part CoreNormalHatch / CoreOverhangHatch segments so supports are melted first.
+    if (region->support_3d_generated && m_cfg.support_scan_first) {
+        for (const Slic3r::SlmHatch& h : region->hatches) {
+            if ((h.surface_type & Slic3r::stSupport) == 0) continue;
+            Marc::ScanSegmentHatch seg;
+            seg.hatches = h.lines();
+            seg.type = Marc::SupportHatch;
+            region->segment_hatches_.push_back(std::move(seg));
+        }
+        for (const Slic3r::SlmHatch& h : region->hatches) {
+            if ((h.surface_type & Slic3r::stSupport) != 0) continue;
+            Marc::ScanSegmentHatch seg;
+            seg.hatches = h.lines();
+            seg.type = ((h.surface_type & Slic3r::stBridge) != 0)
+                ? Marc::CoreOverhangHatch
+                : Marc::CoreNormalHatch;
+            region->segment_hatches_.push_back(std::move(seg));
+        }
+        return;
+    }
+
+    // Default / baseline ordering
     for (const Slic3r::SlmHatch& h : region->hatches) {
         Marc::ScanSegmentHatch seg;
         seg.hatches = h.lines();
@@ -75,32 +116,40 @@ void scanSegments::segment_hatches_region(Slic3r::LayerRegion* region)
     }
 }
 
+void scanSegments::collect_extrusion_entity(const Slic3r::ExtrusionEntity* entity,
+                                            Slic3r::LayerRegion* region,
+                                            bool override_type,
+                                            Marc::ThermalSegmentType forced_type)
+{
+    if (!entity || !region) return;
+
+    if (const Slic3r::ExtrusionPath* path = dynamic_cast<const Slic3r::ExtrusionPath*>(entity)) {
+        if (path->polyline.points.empty()) return;
+        Marc::ScanSegmentPolyline seg;
+        seg.polys = Slic3r::Polylines{ path->polyline };
+        seg.type = override_type ? forced_type : role_to_segment(path->get_role());
+        region->segment_polylines_.push_back(std::move(seg));
+    } else if (const Slic3r::ExtrusionLoop* loop = dynamic_cast<const Slic3r::ExtrusionLoop*>(entity)) {
+        for (const Slic3r::ExtrusionPath& p : loop->paths) {
+            if (p.polyline.points.empty()) continue;
+            Marc::ScanSegmentPolyline seg;
+            seg.polys = Slic3r::Polylines{ p.polyline };
+            seg.type = override_type ? forced_type : role_to_segment(p.get_role());
+            region->segment_polylines_.push_back(std::move(seg));
+        }
+    } else if (const Slic3r::ExtrusionEntityCollection* coll =
+               dynamic_cast<const Slic3r::ExtrusionEntityCollection*>(entity)) {
+        for (const Slic3r::ExtrusionEntity* sub : coll->entities) {
+            collect_extrusion_entity(sub, region, override_type, forced_type);
+        }
+    }
+}
+
 void scanSegments::segment_perimeters_region(Slic3r::LayerRegion* region)
 {
     if (region->perimeters.entities.empty()) return;
     for (const Slic3r::ExtrusionEntity* e : region->perimeters.entities) {
-        if (const Slic3r::ExtrusionPath* path = dynamic_cast<const Slic3r::ExtrusionPath*>(e)) {
-            Marc::ScanSegmentPolyline seg;
-            seg.polys = Slic3r::Polylines{ path->polyline };
-            seg.type = role_to_segment(path->get_role());
-            region->segment_polylines_.push_back(std::move(seg));
-        } else if (const Slic3r::ExtrusionLoop* loop = dynamic_cast<const Slic3r::ExtrusionLoop*>(e)) {
-            for (const Slic3r::ExtrusionPath& p : loop->paths) {
-                Marc::ScanSegmentPolyline seg;
-                seg.polys = Slic3r::Polylines{ p.polyline };
-                seg.type = role_to_segment(p.get_role());
-                region->segment_polylines_.push_back(std::move(seg));
-            }
-        } else if (const Slic3r::ExtrusionEntityCollection* coll = dynamic_cast<const Slic3r::ExtrusionEntityCollection*>(e)) {
-            for (const Slic3r::ExtrusionEntity* sub : coll->entities) {
-                if (const Slic3r::ExtrusionPath* path = dynamic_cast<const Slic3r::ExtrusionPath*>(sub)) {
-                    Marc::ScanSegmentPolyline seg;
-                    seg.polys = Slic3r::Polylines{ path->polyline };
-                    seg.type = role_to_segment(path->get_role());
-                    region->segment_polylines_.push_back(std::move(seg));
-                }
-            }
-        }
+        collect_extrusion_entity(e, region, false, Marc::CoreContour_Volume);
     }
 }
 
@@ -108,12 +157,7 @@ void scanSegments::segment_fills_region(Slic3r::LayerRegion* region)
 {
     if (region->thin_fills.entities.empty()) return;
     for (const Slic3r::ExtrusionEntity* e : region->thin_fills.entities) {
-        if (const Slic3r::ExtrusionPath* path = dynamic_cast<const Slic3r::ExtrusionPath*>(e)) {
-            Marc::ScanSegmentPolyline seg;
-            seg.polys = Slic3r::Polylines{ path->polyline };
-            seg.type = Marc::CoreContourHatch;
-            region->segment_polylines_.push_back(std::move(seg));
-        }
+        collect_extrusion_entity(e, region, true, Marc::CoreContourHatch);
     }
 }
 
@@ -124,6 +168,30 @@ void scanSegments::segment_support_surfaces_region(Slic3r::LayerRegion* region)
         Marc::ScanSegmentPolyline seg;
         seg.polys = expolygon_to_polylines(s.expolygon);
         seg.type = Marc::ExternalSupports;
+        region->segment_polylines_.push_back(std::move(seg));
+    }
+}
+
+void scanSegments::segment_3d_support_polylines_region(Slic3r::LayerRegion* region)
+{
+    if (!region->support_contour_polylines.empty()) {
+        Marc::ScanSegmentPolyline seg;
+        seg.polys = region->support_contour_polylines;
+        seg.type = Marc::SupportContourVolume;
+        region->segment_polylines_.push_back(std::move(seg));
+    }
+
+    if (!region->support_point_exposures.empty()) {
+        Marc::ScanSegmentPolyline seg;
+        seg.type = Marc::PointSequence;
+        seg.polys.reserve(region->support_point_exposures.size());
+        for (const Slic3r::Line& ln : region->support_point_exposures) {
+            Slic3r::Polyline pl;
+            pl.points.reserve(2);
+            pl.points.push_back(ln.a);
+            pl.points.push_back(ln.b);
+            seg.polys.push_back(std::move(pl));
+        }
         region->segment_polylines_.push_back(std::move(seg));
     }
 }

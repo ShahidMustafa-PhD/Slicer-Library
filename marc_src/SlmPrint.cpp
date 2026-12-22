@@ -29,11 +29,21 @@ void SlmPrint::write_svg_layers(const std::string& outputDir)
     std::filesystem::create_directories(outputDir);
     std::cout << "Output Directory: " << outputDir << std::endl;
 
+    this->last_support_stl_path_.clear();
+    this->last_part_stl_path_.clear();
+
     // Process print data (slicing, perimeters, infill hatches, support structures & support hatches)
     Slic3r::Print& print = this->print();
     print.status_cb = this->status_cb;
+    print.support_export_dir = outputDir;
+    print.support_model_name = this->model_name_.empty() ? std::string("Model") : this->model_name_;
+    print.support_exported_stl_path.clear();
+    print.support_exported_part_stl_path.clear();
     //print.validate();
     print.process(); // Fill all data structures in the print object
+
+    this->last_support_stl_path_ = print.support_exported_stl_path;
+    this->last_part_stl_path_    = print.support_exported_part_stl_path;
     
     if (print.status_cb != nullptr) {
         print.status_cb(90, "Exporting SLM slice and SVG layers");
