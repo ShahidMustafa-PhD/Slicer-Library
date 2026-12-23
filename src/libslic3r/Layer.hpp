@@ -110,6 +110,7 @@ class LayerRegion
     bool support_3d_generated = false;      ///< true when supports on this region come from the 3D mesh pipeline
     Polylines support_contour_polylines;    ///< single border loops -> Marc::SupportContourVolume
     Lines support_point_exposures;          ///< micro-tip short exposures -> Marc::PointSequence
+    Polylines concentric_infill_polylines;  ///< closed concentric infill loops -> Marc::CoreContourHatch
     // slm data ends here
     
     /// Flow object which provides methods to predict material spacing.
@@ -142,7 +143,9 @@ class LayerRegion
     LayerRegion(Layer *layer, PrintRegion *region)
         : _layer(layer), _region(region) {};
     ///Destructor
-    ~LayerRegion() {};
+    ~LayerRegion() = default;
+    LayerRegion(const LayerRegion&) = delete;
+    LayerRegion& operator=(const LayerRegion&) = delete;
 
 };
 
@@ -200,6 +203,12 @@ class Layer {
 
     /// polymorphic id
     virtual bool is_support() const { return false;}
+
+    // Prevent shallow-copy double-free of owned LayerRegion* pointers (Rule of Five)
+    Layer(const Layer&) = delete;
+    Layer& operator=(const Layer&) = delete;
+    Layer(Layer&&) = delete;
+    Layer& operator=(Layer&&) = delete;
     
     protected:
     size_t _id;     ///< sequential number of layer, 0-based

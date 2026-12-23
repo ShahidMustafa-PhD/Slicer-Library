@@ -3,46 +3,25 @@
 
 #include "libslic3r.h"
 #include "Line.hpp"
-#include "MultiPoint.hpp"
-#include "Polygon.hpp"
-#include <string>
-#include <vector>
-#include "clipper.hpp"
-#include "Polyline.hpp"
-
-#include "ExPolygon.hpp"
-#include "ExPolygonCollection.hpp"
-#include "Line.hpp"
-
-#include "ClipperUtils.hpp"
-#include <iostream>
+#include "Surface.hpp"
 #include <utility>
-#include "libslic3r.h"
-#include "ClipperUtils.hpp"
 
 namespace Slic3r {
 
-
-//typedef std::vector<SlmHatch> SlmHatches;
-
-
-class SlmHatch 
+/// Rule-of-Zero value container representing one group/island of laser-on hatch vectors.
+class SlmHatch
 {
-    public:
+public:
     Lines hatch_lines;
-    SurfaceType surface_type;
-    
+    SurfaceType surface_type = stInternal;
 
-    SlmHatch(Lines h_lines, SurfaceType s_type) : hatch_lines(std::move(h_lines)), surface_type(s_type) {}
-    ~SlmHatch() = default;
-    Lines lines() const;
+    SlmHatch() = default;
+    SlmHatch(Lines h_lines, SurfaceType s_type) noexcept
+        : hatch_lines(std::move(h_lines)), surface_type(s_type) {}
 
-
+    [[nodiscard]] const Lines& lines() const noexcept { return this->hatch_lines; }
 };
 
-
-
-
-}
+} // namespace Slic3r
 
 #endif

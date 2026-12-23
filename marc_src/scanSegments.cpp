@@ -155,9 +155,18 @@ void scanSegments::segment_perimeters_region(Slic3r::LayerRegion* region)
 
 void scanSegments::segment_fills_region(Slic3r::LayerRegion* region)
 {
-    if (region->thin_fills.entities.empty()) return;
-    for (const Slic3r::ExtrusionEntity* e : region->thin_fills.entities) {
-        collect_extrusion_entity(e, region, true, Marc::CoreContourHatch);
+    if (!region->thin_fills.entities.empty()) {
+        for (const Slic3r::ExtrusionEntity* e : region->thin_fills.entities) {
+            collect_extrusion_entity(e, region, true, Marc::CoreContourHatch);
+        }
+    }
+
+    // Closed concentric infill loops generated when scan_strategy == "concentric"
+    if (!region->concentric_infill_polylines.empty()) {
+        Marc::ScanSegmentPolyline seg;
+        seg.polys = region->concentric_infill_polylines;
+        seg.type = Marc::CoreContourHatch;
+        region->segment_polylines_.push_back(std::move(seg));
     }
 }
 

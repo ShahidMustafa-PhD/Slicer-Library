@@ -149,6 +149,49 @@ struct SlmConfig {
     int support_export_circle_facets = 6;       // Facet sides per ring in low-res exported STL (4..32)
     bool support_export_part_mesh = false;      // Optionally export OutPut/[model]_Part_Elevated.stl alongside supports
 
+    // =========================================================================
+    // DMLS SCAN-PATTERN ENGINE SETTINGS (Additive & 100% Backward-Compatible)
+    // =========================================================================
+    std::string scan_strategy = "checkerboard"; // "checkerboard", "stripes", "meander", "unidirectional", "concentric"
+    std::string scan_upskin_strategy = "";      // Optional override for stTop Upskin ("" = inherit scan_strategy)
+    std::string scan_downskin_strategy = "";    // Optional override for stBridge Downskin ("" = inherit scan_strategy)
+    double scan_layer_rotation = 67.0;          // Per-layer hatch rotation increment in degrees (67.0 = DMLS default)
+    double scan_stripe_width = 5.0;             // Stripe band width in mm (used by "stripes")
+    double scan_stripe_overlap = 0.10;          // Positive overlap between adjacent stripes in mm
+    double scan_island_overlap = 0.10;          // Positive overlap between adjacent islands in mm (replaces -0.01 gap)
+    double scan_island_shift_x = 1.0;           // Per-layer island grid X origin shift in mm (breaks vertical seams)
+    double scan_island_shift_y = 1.0;           // Per-layer island grid Y origin shift in mm (breaks vertical seams)
+    bool scan_island_alternate_90 = true;       // Alternate adjacent checkerboard islands by 90 degrees
+    std::string scan_island_order = "gas_flow"; // "gas_flow", "checkerboard_2pass", "randomized", "raster"
+    double scan_gas_flow_angle = 90.0;          // Shielding gas flow angle in deg (default 90.0 = -Y -> +Y; user-selectable)
+    bool scan_bidirectional = true;             // Bidirectional meander vectors within cells/stripes
+    double scan_min_vector_length = 0.10;       // Minimum scan vector length in mm (filters turnaround keyhole spikes)
+    double scan_contour_hatch_overlap = 0.04;   // Radial overlap of core hatches into innermost perimeter in mm
+
+    void validate_and_clamp_scan_params() noexcept {
+        const double safe_beam = std::max(0.02, beam_diameter);
+        if (!std::isfinite(hatch_spacing) || hatch_spacing <= 0.0) hatch_spacing = 0.10;
+        hatch_spacing               = std::clamp(hatch_spacing, 0.25 * safe_beam, 5.0);
+        if (!std::isfinite(hatch_angle)) hatch_angle = 45.0;
+        if (!std::isfinite(island_width)  || island_width  <= 0.2) island_width  = 5.0;
+        if (!std::isfinite(island_height) || island_height <= 0.2) island_height = 5.0;
+        island_width                = std::clamp(island_width, 0.5, 100.0);
+        island_height               = std::clamp(island_height, 0.5, 100.0);
+
+        if (!std::isfinite(scan_layer_rotation)) scan_layer_rotation = 67.0;
+        scan_layer_rotation         = std::clamp(scan_layer_rotation, 0.0, 180.0);
+        scan_stripe_width           = std::clamp(scan_stripe_width, 0.5, 50.0);
+        scan_stripe_overlap         = std::clamp(scan_stripe_overlap, 0.0, 0.25 * scan_stripe_width);
+
+        const double min_island_dim = std::min(island_width, island_height);
+        scan_island_overlap         = std::clamp(scan_island_overlap, 0.0, 0.25 * min_island_dim);
+        scan_island_shift_x         = std::clamp(scan_island_shift_x, 0.0, island_width);
+        scan_island_shift_y         = std::clamp(scan_island_shift_y, 0.0, island_height);
+        if (!std::isfinite(scan_gas_flow_angle)) scan_gas_flow_angle = 90.0;
+        scan_min_vector_length      = std::clamp(scan_min_vector_length, 0.0, 2.0);
+        scan_contour_hatch_overlap  = std::clamp(scan_contour_hatch_overlap, 0.0, 0.50);
+    }
+
     void validate_and_clamp_support_params() noexcept {
         const double safe_beam = std::max(0.02, beam_diameter);
         support_overhang_angle      = std::clamp(support_overhang_angle, 0.0, 80.0);

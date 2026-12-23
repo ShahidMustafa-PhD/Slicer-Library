@@ -5,6 +5,8 @@
 #include "Print.hpp"
 //#include "PrintConfig.hpp"
 #include "Surface.hpp"
+#include "ScanPattern/IScanStrategy.hpp"
+#include "ScanPattern/ScanGeometryUtils.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -32,6 +34,11 @@ void
 LayerRegion::make_fill()
 {
     this->fills.clear();
+    this->concentric_infill_polylines.clear();
+    this->hatches.erase(
+        std::remove_if(this->hatches.begin(), this->hatches.end(),
+                       [](const SlmHatch& h) { return (h.surface_type & stSupport) == 0; }),
+        this->hatches.end());
     
     const double fill_density          = 100;//this->region()->jconfig.fill_density;
     const Flow   infill_flow           = this->flow(frInfill);
@@ -166,14 +173,24 @@ LayerRegion::make_fill()
         surface_it != surfaces.surfaces.end(); ++surface_it) {
         
         const Surface &surface = *surface_it;
-         //-------Apply SLM Hatching...this fills the hatches 
-        
-        //BoundingBox bbox = surface.expolygon.bounding_box();
+
+        // Skip voided surfaces (e.g. from combine_infill) BEFORE hatching to prevent double-melting
+        if ((surface.surface_type & stVoid) != 0)
+            continue;
+
+        //-------Apply Modern C++ DMLS ScanPattern Engine
         this->make_hatches(surface);
+    }
 
-        //------Apply SLM Hatching Ends Here
-        continue;
-
+    // =========================================================================
+    // [LEGACY DEAD FDM / FillSLMisland CODE - COMMENTED OUT & PRESERVED]
+    // Previously unreachable due to unconditional `continue;` after make_hatches().
+    // Superseded by Slic3r::ScanPattern::IScanStrategy / ScanStrategyFactory.
+    // =========================================================================
+#if 0
+    for (Surfaces::const_iterator surface_it = surfaces.surfaces.begin();
+        surface_it != surfaces.surfaces.end(); ++surface_it) {
+        const Surface &surface = *surface_it;
         if (surface.surface_type == (stInternal | stVoid))
             continue;
         
@@ -310,6 +327,7 @@ LayerRegion::make_fill()
         this->fills.entities.push_back(coll);
         coll->append(**thin_fill);
     }
+#endif
 }
 
 
@@ -332,6 +350,122 @@ LayerRegion::make_fill()
  *       intersections are found.
  */
 void LayerRegion::make_hatches(const Surface &surface)
+{
+    if (this->region() == nullptr || this->_layer == nullptr) {
+        std::cerr << "Error: null region or layer in LayerRegion::make_hatches" << std::endl;
+        return;
+    }
+    if ((surface.surface_type & stVoid) != 0) {
+        return;
+    }
+    if (surface.expolygon.contour.points.size() < 3) {
+        return;
+    }
+
+    using namespace Slic3r::ScanPattern;
+
+    ThermalZone zone = ThermalZone::Core;
+    if ((surface.surface_type & stSupport) != 0) {
+        zone = ThermalZone::Support;
+    } else if ((surface.surface_type & stBridge) != 0) {
+        zone = ThermalZone::Downskin;
+    } else if ((surface.surface_type & stTop) != 0) {
+        zone = ThermalZone::Upskin;
+    }
+
+    const SlmConfig& jcfg = this->region()->jconfig;
+    ScanLayerContext ctx;
+    ctx.layer_index  = this->_layer->id();
+    ctx.z_mm         = this->_layer->print_z;
+    ctx.zone         = zone;
+    ctx.surface_type = surface.surface_type;
+    if (this->_layer->object() != nullptr) {
+        const Point& shift = this->_layer->object()->_copies_shift;
+        ctx.rotation_origin = Point(-shift.x, -shift.y);
+    }
+    ctx.config = ScanStrategyConfig::from_slm_config(jcfg, zone);
+
+    const std::unique_ptr<IScanStrategy> strategy =
+        ScanStrategyFactory::create(ctx.config.strategy_name);
+    if (!strategy) return;
+
+    ScanPathSet path_set = strategy->generate(ExPolygons{surface.expolygon}, ctx);
+
+    if (!path_set.hatch_groups.empty()) {
+        this->hatches.reserve(this->hatches.size() + path_set.hatch_groups.size());
+        for (ScanVectorGroup& grp : path_set.hatch_groups) {
+            if (!grp.vectors.empty()) {
+                this->hatches.emplace_back(std::move(grp.vectors), grp.surface_type);
+            }
+        }
+    }
+
+    if (!path_set.closed_contours.empty()) {
+        this->concentric_infill_polylines.reserve(
+            this->concentric_infill_polylines.size() + path_set.closed_contours.size());
+        for (Polyline& pl : path_set.closed_contours) {
+            if (!pl.points.empty()) {
+                this->concentric_infill_polylines.push_back(std::move(pl));
+            }
+        }
+    }
+}
+
+void LayerRegion::make_support_hatches()
+{
+    this->hatches.erase(
+        std::remove_if(this->hatches.begin(), this->hatches.end(),
+            [](const SlmHatch& h) { return (h.surface_type & stSupport) != 0; }),
+        this->hatches.end());
+
+    if (this->support_surfaces.surfaces.empty() || this->region() == nullptr || this->_layer == nullptr) {
+        return;
+    }
+
+    using namespace Slic3r::ScanPattern;
+    ExPolygons sup_exps;
+    sup_exps.reserve(this->support_surfaces.surfaces.size());
+    for (const Surface& s : this->support_surfaces.surfaces) {
+        if (s.expolygon.contour.points.size() >= 3) {
+            sup_exps.push_back(s.expolygon);
+        }
+    }
+    if (sup_exps.empty()) return;
+
+    const SlmConfig& jcfg = this->region()->jconfig;
+    ScanLayerContext ctx;
+    ctx.layer_index  = this->_layer->id();
+    ctx.z_mm         = this->_layer->print_z;
+    ctx.zone         = ThermalZone::Support;
+    ctx.surface_type = stSupport;
+    if (this->_layer->object() != nullptr) {
+        const Point& shift = this->_layer->object()->_copies_shift;
+        ctx.rotation_origin = Point(-shift.x, -shift.y);
+    }
+    ctx.config = ScanStrategyConfig::from_slm_config(jcfg, ThermalZone::Support);
+    ctx.config.contour_hatch_overlap_mm = 0.0;
+    ctx.config.strategy_name = "checkerboard";
+    ctx.config.island_alternate_90 = false;
+
+    const std::unique_ptr<IScanStrategy> strategy =
+        ScanStrategyFactory::create(ctx.config.strategy_name);
+    if (!strategy) return;
+
+    ScanPathSet path_set = strategy->generate(sup_exps, ctx);
+    this->hatches.reserve(this->hatches.size() + path_set.hatch_groups.size());
+    for (ScanVectorGroup& grp : path_set.hatch_groups) {
+        if (!grp.vectors.empty()) {
+            this->hatches.emplace_back(std::move(grp.vectors), stSupport);
+        }
+    }
+}
+
+// =============================================================================
+// [LEGACY 2D GRID HATCHING IMPLEMENTATION - COMMENTED OUT & PRESERVED]
+// Superseded by Slic3r::ScanPattern above.
+// =============================================================================
+#if 0
+void LayerRegion::make_hatches_legacy(const Surface &surface)
 {
     // Check region validity first
     if (this->region() == nullptr) {
@@ -575,6 +709,30 @@ Lines LayerRegion::generate_fill_lines(const BoundingBox& bbox) const
 
     hatches = intersection_ln(segs, rect);  // Clip lines against bounding box polygon
     return hatches;
+}
+#endif
+
+Lines LayerRegion::generate_fill_lines(const BoundingBox& bbox) const
+{
+    Lines out;
+    if (this->region() == nullptr || !bbox.defined) return out;
+    Polygon rect;
+    rect.points.push_back(Point(bbox.min.x, bbox.min.y));
+    rect.points.push_back(Point(bbox.max.x, bbox.min.y));
+    rect.points.push_back(Point(bbox.max.x, bbox.max.y));
+    rect.points.push_back(Point(bbox.min.x, bbox.max.y));
+
+    using namespace Slic3r::ScanPattern;
+    ScanLayerContext ctx;
+    ctx.layer_index = (this->_layer != nullptr) ? this->_layer->id() : 0;
+    ctx.config = ScanStrategyConfig::from_slm_config(this->region()->jconfig, ThermalZone::Core);
+    ctx.config.contour_hatch_overlap_mm = 0.0;
+    const auto strategy = ScanStrategyFactory::create("meander");
+    ScanPathSet ps = strategy->generate(ExPolygons{ExPolygon(rect)}, ctx);
+    for (auto& g : ps.hatch_groups) {
+        out.insert(out.end(), g.vectors.begin(), g.vectors.end());
+    }
+    return out;
 }
 
 

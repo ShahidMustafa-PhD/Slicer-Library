@@ -290,6 +290,13 @@ add_library(slic3r STATIC
     ${LIBDIR}/libslic3r/SupportMesh/GussetSupportGenerator.cpp
     ${LIBDIR}/libslic3r/SupportMesh/SupportScanStrategy.cpp
     ${LIBDIR}/libslic3r/SupportMesh/PrintObjectSupportMesh.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/ScanGeometryUtils.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/CheckerboardScanStrategy.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/StripeScanStrategy.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/MeanderScanStrategy.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/UnidirectionalScanStrategy.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/ConcentricScanStrategy.cpp
+    ${LIBDIR}/libslic3r/ScanPattern/ScanStrategyFactory.cpp
 )
 
 target_compile_features(slic3r PUBLIC cxx_std_17)
@@ -360,6 +367,12 @@ add_executable(Marctest ${CMAKE_CURRENT_SOURCE_DIR}/marcAPI_manager/Main.cpp)
 target_include_directories(Marctest PRIVATE ${LIBMARC_INCLUDES})
 target_link_libraries(Marctest PRIVATE marc ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
 set_target_properties(Marctest PROPERTIES CXX_STANDARD 17)
+
+add_executable(ScanPatternTests ${CMAKE_CURRENT_SOURCE_DIR}/Test/ScanPatternTests.cpp)
+target_include_directories(ScanPatternTests PRIVATE ${LIBSLIC3R_INCLUDES} ${SLIC3R_INCLUDES} ${Boost_INCLUDE_DIRS})
+target_link_libraries(ScanPatternTests PRIVATE slic3r ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+set_target_properties(ScanPatternTests PROPERTIES CXX_STANDARD 17)
+target_compile_options(ScanPatternTests PRIVATE -Wall -Wextra -Wpedantic)
 
 # ============================================================================
 # Marc DLL API

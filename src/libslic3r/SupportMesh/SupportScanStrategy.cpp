@@ -1,6 +1,7 @@
 #include "SupportScanStrategy.hpp"
 #include "../ClipperUtils.hpp"
 #include "../Polygon.hpp"
+#include "../ScanPattern/ScanGeometryUtils.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -157,8 +158,13 @@ SupportLayerScanResult SupportScanStrategy::build_layer(const ExPolygons& trimme
         Lines lines;
         BoundingBox bb;
         if (!hatch_domain.empty()) {
-            for (const ExPolygon& ex : hatch_domain) bb.merge(ex.contour.bounding_box());
-            lines = intersection_ln(generate_hatch_lines(bb, angle), to_polygons(hatch_domain));
+            const ExPolygons norm_dom = ScanPattern::ScanGeometryUtils::normalize_expolygons(hatch_domain);
+            for (const ExPolygon& ex : norm_dom) bb.merge(ex.contour.bounding_box());
+            lines = ScanPattern::ScanGeometryUtils::clip_lines_hole_safe(
+                generate_hatch_lines(bb, angle), norm_dom);
+            size_t dropped_micro = 0;
+            lines = ScanPattern::ScanGeometryUtils::filter_micro_vectors(
+                lines, scale_(0.5 * beam), dropped_micro);
         }
 
         if (lines.empty()) {

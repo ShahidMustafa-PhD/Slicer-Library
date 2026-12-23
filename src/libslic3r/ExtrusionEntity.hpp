@@ -169,11 +169,9 @@ class ExtrusionLoop : public ExtrusionEntity
     /// Minimum volumetric velocity of this extrusion entity. Used by the constant nozzle pressure algorithm.
     double min_mm3_per_mm() const;
     Polyline as_polyline() const { return this->polygon().split_at_first_point(); }
-    ExtrusionRole get_role() const {
-        if (this->paths.empty()) return erNone;
-        if (this->paths.size() > 1) 
-        return this->paths.front().role;
-    };
+    ExtrusionRole get_role() const override {
+        return this->paths.empty() ? erNone : this->paths.front().role;
+    }
     void append(const ExtrusionPath &path) {
         this->paths.push_back(path);
     };

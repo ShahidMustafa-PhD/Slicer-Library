@@ -296,7 +296,25 @@ namespace Marc {
             getValueIfExists(j, "support_export_circle_facets", config.support_export_circle_facets);
             getValueIfExists(j, "support_export_part_mesh", config.support_export_part_mesh);
 
+            // DMLS SCAN-PATTERN ENGINE SETTINGS (Additive & 100% Backward-Compatible)
+            getValueIfExists(j, "scan_strategy", config.scan_strategy);
+            getValueIfExists(j, "scan_upskin_strategy", config.scan_upskin_strategy);
+            getValueIfExists(j, "scan_downskin_strategy", config.scan_downskin_strategy);
+            getValueIfExists(j, "scan_layer_rotation", config.scan_layer_rotation);
+            getValueIfExists(j, "scan_stripe_width", config.scan_stripe_width);
+            getValueIfExists(j, "scan_stripe_overlap", config.scan_stripe_overlap);
+            getValueIfExists(j, "scan_island_overlap", config.scan_island_overlap);
+            getValueIfExists(j, "scan_island_shift_x", config.scan_island_shift_x);
+            getValueIfExists(j, "scan_island_shift_y", config.scan_island_shift_y);
+            getValueIfExists(j, "scan_island_alternate_90", config.scan_island_alternate_90);
+            getValueIfExists(j, "scan_island_order", config.scan_island_order);
+            getValueIfExists(j, "scan_gas_flow_angle", config.scan_gas_flow_angle);
+            getValueIfExists(j, "scan_bidirectional", config.scan_bidirectional);
+            getValueIfExists(j, "scan_min_vector_length", config.scan_min_vector_length);
+            getValueIfExists(j, "scan_contour_hatch_overlap", config.scan_contour_hatch_overlap);
+
             config.validate_and_clamp_support_params();
+            config.validate_and_clamp_scan_params();
             
             return true;
         }
