@@ -650,8 +650,17 @@ Print::add_model_object(ModelObject* model_object, int idx)
         // if no region exists with the same config, create a new one
         if (region_id == -1) {
             PrintRegion* r = this->add_region();
-            //r->config.apply(config);
             region_id = this->regions.size() - 1;
+            r->part_id = (volume->input_file_vol_idx > 0)
+                ? static_cast<int32_t>(volume->input_file_vol_idx)
+                : static_cast<int32_t>(region_id + 1);
+            r->source_file = volume->input_file;
+            if (!volume->name.empty()) {
+                r->part_name = std::filesystem::path(volume->name).stem().string();
+            }
+            if (r->part_name.empty()) {
+                r->part_name = "Part_" + std::to_string(r->part_id);
+            }
         }
         
         // assign volume to region
@@ -1454,29 +1463,32 @@ Print::output_filepath(const std::string &path)
 
 // Implementation in Print.cpp
 void Print::apply_slm_config(const SlmConfig& slm_config) {
+    this->apply_slm_config(slm_config, {});
+}
+
+void Print::apply_slm_config(const SlmConfig& global_config, const std::vector<SlmConfig>& per_region_configs) {
     try {
-        // Perform a deep copy of the SlmConfig
-        // Since SlmConfig only contains primitive types, a direct assignment works
-        this->jconfig = slm_config;
+        this->jconfig = global_config;
         
-        // Apply configuration to all PrintObjects
+        // Apply global configuration to all PrintObjects
         for (PrintObject* obj : this->objects) {
             if (obj == nullptr) continue;
             
-            // Copy the config to each PrintObject
-            obj->jconfig = slm_config;
-            
-            // Apply to all regions of this object
-            for (size_t region_id = 0; region_id < this->regions.size(); ++region_id) {
-                PrintRegion* region = this->get_region(region_id);
-                if (region == nullptr) continue;
-                
-                // Copy the config to each PrintRegion
-                region->jconfig = slm_config;
+            obj->jconfig = global_config;
+            if (global_config.explicit_world_z && obj->model_object() != nullptr) {
+                const BoundingBoxf3 raw_bb = obj->model_object()->raw_bounding_box();
+                obj->size.z = scale_(std::max(0.0, raw_bb.max.z));
             }
         }
-        
-        //std::cout << "Successfully applied SLM configuration to print and all objects/regions" << std::endl;
+
+        // Apply per-part resolved configuration to each PrintRegion (falling back to global_config)
+        for (size_t region_id = 0; region_id < this->regions.size(); ++region_id) {
+            PrintRegion* region = this->get_region(region_id);
+            if (region == nullptr) continue;
+            region->jconfig = (region_id < per_region_configs.size())
+                ? per_region_configs[region_id]
+                : global_config;
+        }
         
         // Invalidate all steps to ensure the configs take effect
         this->invalidate_all_steps();

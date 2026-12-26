@@ -1,0 +1,227 @@
+[2026-12-25 15:34:43] Error: Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-25 15:34:43] Error: Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-25 15:34:43] Error: Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-25 15:34:43] Error: Invalid MarcPlacementMode value (99).
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - [set_placement_mode] Invalid MarcPlacementMode value (99).
+[2026-12-25 15:34:43] Error: Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-25 15:34:43] Error: Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-25 15:34:43] Error: Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-25 15:34:43] Error: Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-25 15:34:43] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Part_Elevated.stl
+[2026-12-25 15:34:43] Error: Requested model_id 999 was not found on the build plate.
+[2026-12-25 15:34:43] [ERROR] MARC Slicer DLL Error - [generate_supports_for_model] Requested model_id 999 was not found on the build plate.
+[2026-12-25 15:34:43] Error: Support preview cancelled.
+[2026-12-25 23:30:16] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.2 mm. Locking model layer_thickness to global value 0.2 mm.
+[2026-12-25 23:30:16] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.
+[2026-12-25 23:30:16] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-25 23:30:16] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-25 23:30:16] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-25 23:30:16] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.
+[2026-12-25 23:30:16] Error: Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-25 23:30:16] Error: Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-25 23:30:16] Error: Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-25 23:30:16] Error: Invalid MarcPlacementMode value (99).
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - [set_placement_mode] Invalid MarcPlacementMode value (99).
+[2026-12-25 23:30:16] Error: Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-25 23:30:16] Error: Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-25 23:30:16] Error: Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-25 23:30:16] Error: Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-25 23:30:16] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-25 23:30:17] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Part_Elevated.stl
+[2026-12-25 23:30:17] Error: Requested model_id 999 was not found on the build plate.
+[2026-12-25 23:30:17] [ERROR] MARC Slicer DLL Error - [generate_supports_for_model] Requested model_id 999 was not found on the build plate.
+[2026-12-25 23:30:17] Error: Support preview cancelled.
+[2026-12-25 23:30:17] Error: Invalid argument in set_models_v2: MarcModelSpecArrayV2.models is null while count > 0.
+[2026-12-25 23:30:17] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecArrayV2.models is null while count > 0.
+[2026-12-25 23:30:17] Error: Invalid argument in set_models_v2: Input field 'MarcModelSpecV2.path' exceeds the 511-character buffer limit (path truncated or missing null terminator).
+[2026-12-25 23:30:17] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: Input field 'MarcModelSpecV2.path' exceeds the 511-character buffer limit (path truncated or missing null terminator).
+[2026-12-25 23:30:17] Error: Per-part config failed for model_id=314 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'): Unterminated JSONC block comment '/*' starting at line 3 in 'D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'.
+[2026-12-25 23:30:17] [ERROR] MARC Slicer DLL Error - [set_models_v2] Per-part config failed for model_id=314 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'): Unterminated JSONC block comment '/*' starting at line 3 in 'D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'.
+[2026-12-25 23:30:17] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 501 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\dense_sup.json') requested layer_thickness=0.04 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-25 23:30:18] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Part_Elevated.stl
+[2026-12-25 23:30:18] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 501 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\dense_sup.json') requested layer_thickness=0.04 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-25 23:30:18] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Part_Elevated.stl
+[2026-12-26 13:49:16] Error: Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_power.jsonc': global config style[8 'CoreNormalHatch'] laserPower=9999 W violates machine safety envelope (0, 1000] W.
+[2026-12-26 13:49:16] [ERROR] MARC Slicer DLL Error - [set_config_json] Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_power.jsonc': global config style[8 'CoreNormalHatch'] laserPower=9999 W violates machine safety envelope (0, 1000] W.
+[2026-12-26 13:49:16] Error: Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_zero_speed.jsonc': global config style[8 'CoreNormalHatch'] (vector laserMode=0) laserSpeed=0 mm/s violates machine safety envelope (0, 10000] mm/s.
+[2026-12-26 13:49:16] [ERROR] MARC Slicer DLL Error - [set_config_json] Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_zero_speed.jsonc': global config style[8 'CoreNormalHatch'] (vector laserMode=0) laserSpeed=0 mm/s violates machine safety envelope (0, 10000] mm/s.
+[2026-12-26 13:49:16] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 202 ('D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\part202_override.jsonc') requested layer_thickness=0.03 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-26 13:49:16] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out\doe_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out\doe_coupon_SvgLayers_Slm
+[2026-12-26 13:50:51] Error: Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_power.jsonc': global config style[8 'CoreNormalHatch'] laserPower=9999 W violates machine safety envelope (0, 1000] W.
+[2026-12-26 13:50:51] [ERROR] MARC Slicer DLL Error - [set_config_json] Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_power.jsonc': global config style[8 'CoreNormalHatch'] laserPower=9999 W violates machine safety envelope (0, 1000] W.
+[2026-12-26 13:50:51] Error: Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_zero_speed.jsonc': global config style[8 'CoreNormalHatch'] (vector laserMode=0) laserSpeed=0 mm/s violates machine safety envelope (0, 10000] mm/s.
+[2026-12-26 13:50:51] [ERROR] MARC Slicer DLL Error - [set_config_json] Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_zero_speed.jsonc': global config style[8 'CoreNormalHatch'] (vector laserMode=0) laserSpeed=0 mm/s violates machine safety envelope (0, 10000] mm/s.
+[2026-12-26 13:50:51] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 202 ('D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\part202_override.jsonc') requested layer_thickness=0.03 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-26 13:50:52] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out\doe_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out\doe_coupon_SvgLayers_Slm
+[2026-12-26 13:50:52] Error: Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-26 13:50:52] Error: Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-26 13:50:52] Error: Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-26 13:50:52] Error: Invalid MarcPlacementMode value (99).
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - [set_placement_mode] Invalid MarcPlacementMode value (99).
+[2026-12-26 13:50:52] Error: Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-26 13:50:52] Error: Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-26 13:50:52] Error: Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-26 13:50:52] Error: Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-26 13:50:52] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Part_Elevated.stl
+[2026-12-26 13:50:52] Error: Requested model_id 999 was not found on the build plate.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - [generate_supports_for_model] Requested model_id 999 was not found on the build plate.
+[2026-12-26 13:50:52] Error: Support preview cancelled.
+[2026-12-26 13:50:52] Error: Invalid argument in set_models_v2: MarcModelSpecArrayV2.models is null while count > 0.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecArrayV2.models is null while count > 0.
+[2026-12-26 13:50:52] Error: Invalid argument in set_models_v2: Input field 'MarcModelSpecV2.path' exceeds the 511-character buffer limit (path truncated or missing null terminator).
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: Input field 'MarcModelSpecV2.path' exceeds the 511-character buffer limit (path truncated or missing null terminator).
+[2026-12-26 13:50:52] Error: Per-part config failed for model_id=314 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'): Unterminated JSONC block comment '/*' starting at line 3 in 'D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'.
+[2026-12-26 13:50:52] [ERROR] MARC Slicer DLL Error - [set_models_v2] Per-part config failed for model_id=314 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'): Unterminated JSONC block comment '/*' starting at line 3 in 'D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'.
+[2026-12-26 13:50:52] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 501 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\dense_sup.json') requested layer_thickness=0.04 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-26 13:50:53] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Part_Elevated.stl
+[2026-12-26 13:50:53] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 501 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\dense_sup.json') requested layer_thickness=0.04 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-26 13:50:53] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Part_Elevated.stl
+[2026-12-26 13:50:54] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.2 mm. Locking model layer_thickness to global value 0.2 mm.
+[2026-12-26 13:50:54] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.
+[2026-12-26 13:50:54] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-26 13:50:54] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-26 13:50:54] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-26 13:50:54] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.

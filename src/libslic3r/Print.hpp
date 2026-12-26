@@ -64,7 +64,10 @@ class PrintRegion
 
     public:
    // PrintRegionConfig config;
-    SlmConfig jconfig;
+    SlmConfig   jconfig;
+    int32_t     part_id     = 0;
+    std::string part_name;
+    std::string source_file;
 
     Print* print();
     Flow flow(FlowRole role, double layer_height, bool bridge, bool first_layer, double width, const PrintObject &object) const;
@@ -252,6 +255,7 @@ class Print
     public:
     SlmConfig jconfig;
     void apply_slm_config(const SlmConfig& slm_config);
+    void apply_slm_config(const SlmConfig& global_config, const std::vector<SlmConfig>& per_region_configs);
 
     /// Output directory and model name used for the optional [model]_Supports_[type].stl export.
     std::string support_export_dir;

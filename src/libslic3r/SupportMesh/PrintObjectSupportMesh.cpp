@@ -1,24 +1,22 @@
 // PrintObject::generate_3d_support_mesh()
 // -----------------------------------------------------------------------------
-// 3D mesh-based DMLS support pipeline, isolated from the part slicing code:
-//   1. Rebuild the part mesh in the exact slice coordinate frame, elevated by the
-//      user-configured anchor height (derived from the actual layer stack, never hard-coded).
-//   2. MeshBVH + OverhangDetector  -> 3D anchor sites (downskins, sharp edges, local minima).
-//   3. PillarSupportGenerator      -> watertight 2-manifold support TriangleMesh.
-//   4. Optional STL export         -> OutPut/[model]_Supports.stl (build-plate coordinates).
-//   5. TriangleMeshSlicer<Z>       -> co-slice support mesh at every layer mid-plane.
-//   6. SupportScanStrategy         -> trimmed islands, support contours, support hatches,
-//                                     micro-tip exposures stored on region 0 of each layer.
-// Part slices, perimeters and part hatches are never modified by this pipeline.
+// Per-Region (Per-Part) 3D mesh-based DMLS support pipeline:
+//   1. Rebuild each PrintRegion's part mesh in the exact slice coordinate frame,
+//      building a per-part MeshBVH (with neighbor_bvhs for multi-part clearance
+//      and part-to-part landing).
+//   2. Run SupportPreviewEngine per region using that region's resolved SlmConfig
+//      (isolating support_type, support_pillar_spacing, support_hatch_spacing, etc.).
+//   3. Co-slice each part's 3D support mesh across layer mid-planes and store
+//      support contours, hatches, and micro-tips strictly on that part's own
+//      LayerRegion (preserving partId end-to-end with zero cross-part bleed!).
+//   4. Optionally export combined visualization STL(s) to OutPut/.
 // -----------------------------------------------------------------------------
 
 #include "../Print.hpp"
 #include "../ClipperUtils.hpp"
 #include "../TransformationMatrix.hpp"
 #include "MeshBVH.hpp"
-#include "OverhangDetector.hpp"
-#include "ISupportMeshGenerator.hpp"
-#include "SupportMeshBuilder.hpp"
+#include "SupportPreviewEngine.hpp"
 #include "SupportScanStrategy.hpp"
 #include <algorithm>
 #include <chrono>
@@ -57,88 +55,211 @@ void PrintObject::generate_3d_support_mesh()
         this->_print->support_exported_part_stl_path.clear();
     }
     if (this->layers.empty() || this->_model_object == nullptr ||
-        this->_model_object->instances.empty()) {
+        this->_model_object->instances.empty() || this->_print == nullptr) {
         return;
     }
 
-    for (Layer* layer : this->layers)
-        for (LayerRegion* layerm : layer->regions)
+    for (Layer* layer : this->layers) {
+        for (LayerRegion* layerm : layer->regions) {
             clear_3d_support_data(layerm);
+        }
+    }
 
-    const SlmConfig& cfg = this->jconfig;
-
-    // ---------------------------------------------------------------------
-    // 1. Elevation of the part above the build plate, derived from the real
-    //    layer stack produced by add_anchor_layers() (user-defined "anchors").
-    //    For any part layer: print_z = hi + offset, slice_z = (lo + hi) / 2
-    //    => offset = print_z - 0.5 * height - slice_z.
-    // ---------------------------------------------------------------------
-    const Layer* top_layer = this->layers.back();
-    double z_elevation = top_layer->print_z - 0.5 * top_layer->height - top_layer->slice_z;
-    if (!std::isfinite(z_elevation) || z_elevation < 1e-6) z_elevation = 0.0;
-
-    // ---------------------------------------------------------------------
-    // 2. Part mesh in the exact slice frame used by _slice_region()
-    // ---------------------------------------------------------------------
+    const SlmConfig& obj_cfg = this->jconfig;
     ModelObject& object = *this->_model_object;
+
+    // ---------------------------------------------------------------------
+    // 1. Elevation & slice-frame transform matching PrintObject::_slice_region()
+    // ---------------------------------------------------------------------
+    double z_elevation = 0.0;
+    double z_shift = 0.0;
+    if (obj_cfg.explicit_world_z) {
+        z_elevation = std::max(0.0, static_cast<double>(object.bounding_box().min.z));
+        z_shift = 0.0;
+    } else {
+        const Layer* top_layer = this->layers.back();
+        z_elevation = top_layer->print_z - 0.5 * top_layer->height - top_layer->slice_z;
+        if (!std::isfinite(z_elevation) || z_elevation < 1e-6) z_elevation = 0.0;
+        z_shift = -object.bounding_box().min.z + z_elevation;
+    }
+
     TransformationMatrix trafo = object.instances[0]->get_trafo_matrix(true);
     trafo.applyLeft(TransformationMatrix::mat_translation(
         -unscale(this->_copies_shift.x),
         -unscale(this->_copies_shift.y),
-        -object.bounding_box().min.z + z_elevation
+        z_shift
     ));
 
-    TriangleMesh part_mesh;
-    for (const ModelVolume* volume : object.volumes) {
-        if (volume == nullptr || volume->modifier || volume->is_support_mesh()) continue;
-        part_mesh.merge(volume->get_transformed_mesh(trafo));
+    // ---------------------------------------------------------------------
+    // 2. Build per-region part meshes & spatial BVHs
+    // ---------------------------------------------------------------------
+    const size_t num_regions = this->_print->regions.size();
+    std::vector<TriangleMesh> region_meshes(num_regions);
+    std::vector<MeshBVH>      region_bvhs(num_regions);
+    TriangleMesh combined_part_mesh;
+
+    for (size_t region_id = 0; region_id < num_regions; ++region_id) {
+        auto it = this->region_volumes.find(region_id);
+        if (it == this->region_volumes.end()) continue;
+
+        for (int vol_idx : it->second) {
+            if (vol_idx < 0 || static_cast<size_t>(vol_idx) >= object.volumes.size()) continue;
+            const ModelVolume* volume = object.volumes[static_cast<size_t>(vol_idx)];
+            if (volume == nullptr || volume->modifier || volume->is_support_mesh()) continue;
+            region_meshes[region_id].merge(volume->get_transformed_mesh(trafo));
+        }
+
+        if (region_meshes[region_id].facets_count() > 0) {
+            region_meshes[region_id].repair();
+            region_bvhs[region_id].build(region_meshes[region_id]);
+            combined_part_mesh.merge(region_meshes[region_id]);
+        }
     }
-    if (part_mesh.facets_count() == 0) {
+
+    if (combined_part_mesh.facets_count() == 0) {
         std::cerr << "[3D Support] No part geometry found; skipping support generation." << std::endl;
         return;
     }
-    part_mesh.repair();
 
-    // ---------------------------------------------------------------------
-    // 3. Detection + mesh synthesis
-    // ---------------------------------------------------------------------
-    MeshBVH bvh(part_mesh);
-    OverhangDetector detector;
-    const OverhangDetectionResult detection = detector.detect_and_sample(part_mesh, bvh, cfg);
-
-    SupportBuildContext ctx{part_mesh, bvh, cfg, z_elevation};
-    std::unique_ptr<ISupportMeshGenerator> generator = SupportGeneratorFactory::create(cfg.support_type);
-    SupportMeshBuilder builder;
-    SupportMeshStats stats = generator->generate(ctx, detection, builder);
-
-    std::cout << "[3D Support] Generator '" << generator->name() << "': "
-              << detection.patches.size() << " overhang patches, "
-              << detection.sharp_edges.size() << " sharp edges, "
-              << detection.local_minima.size() << " local minima, "
-              << stats.total_sites << " anchor sites -> "
-              << stats.pillars_generated << " pillars ("
-              << stats.buildplate_pillars << " build-plate, "
-              << stats.part_to_part_pillars << " part-to-part, "
-              << stats.wall_adjusted_pillars << " wall-adjusted, "
-              << stats.skipped_short_gaps << " skipped short gaps). "
-              << "Part elevation: " << z_elevation << " mm" << std::endl;
-
-    if (builder.empty()) {
-        std::cout << "[3D Support] No support required for this build." << std::endl;
+    // Prepare monotonically non-decreasing layer mid-plane Z heights
+    std::vector<float> z_slices;
+    z_slices.reserve(this->layers.size());
+    for (const Layer* layer : this->layers) {
+        z_slices.push_back(static_cast<float>(layer->print_z - 0.5 * layer->height));
+    }
+    if (!std::is_sorted(z_slices.begin(), z_slices.end())) {
+        std::cerr << "[3D Support] Layer Z values are not monotonic; aborting support co-slicing." << std::endl;
         return;
     }
 
-    bool manifold = false;
-    float volume_mm3 = 0.0f;
-    this->support_mesh_3d = builder.build_triangle_mesh(&manifold, &volume_mm3);
-    std::cout << "[3D Support] Support mesh: " << this->support_mesh_3d.facets_count()
-              << " facets, volume " << volume_mm3 << " mm^3, "
-              << (manifold ? "watertight 2-manifold" : "WARNING: repaired / non-manifold")
-              << std::endl;
+    // ---------------------------------------------------------------------
+    // 3. Per-region 3D support generation & co-slicing onto each part's LayerRegion
+    // ---------------------------------------------------------------------
+    TriangleMesh combined_support_mesh;
+    TriangleMesh combined_viz_lowres_mesh;
+    std::string  primary_generator_name = "pillar";
+    size_t total_pillars = 0;
 
-    // Attach the 3D support mesh onto the build-plate ModelObject with VolumeRole::SupportMesh
-    // (removing any stale generated support volume first) so 3D previews / callers can inspect it
-    // without affecting part bounding boxes or part PrintRegions.
+    for (size_t region_id = 0; region_id < num_regions; ++region_id) {
+        if (region_meshes[region_id].facets_count() == 0) continue;
+
+        const PrintRegion* preg = this->_print->get_region(region_id);
+        const SlmConfig& rcfg   = (preg != nullptr) ? preg->jconfig : obj_cfg;
+        if (!rcfg.support_material || !rcfg.support_3d_mesh_enabled) {
+            continue;
+        }
+
+        std::vector<const MeshBVH*> neighbor_bvhs;
+        neighbor_bvhs.reserve(num_regions > 1 ? num_regions - 1 : 0);
+        for (size_t j = 0; j < num_regions; ++j) {
+            if (j != region_id && !region_bvhs[j].empty()) {
+                neighbor_bvhs.push_back(&region_bvhs[j]);
+            }
+        }
+
+        const double region_z_elev = obj_cfg.explicit_world_z
+            ? std::max(0.0, static_cast<double>(region_meshes[region_id].bounding_box().min.z))
+            : z_elevation;
+
+        SupportPreviewOptions opts;
+        opts.use_low_res_facets      = false;
+        opts.pack_flat_mesh_buffers  = false;
+        opts.build_triangle_mesh     = true;
+        opts.export_stl_to_disk      = false;
+        opts.export_part_stl_to_disk = false;
+
+        SupportPreviewOutput preview = SupportPreviewEngine::generate(
+            region_meshes[region_id], region_bvhs[region_id], neighbor_bvhs, rcfg, region_z_elev, opts);
+
+        if (!preview.generator_name.empty()) {
+            primary_generator_name = preview.generator_name;
+        }
+
+        const OverhangDetectionResult& detection = preview.detection;
+        const SupportMeshStats& stats = preview.stats;
+
+        std::cout << "[3D Support] Region " << region_id
+                  << " (part_id=" << (preg ? preg->part_id : 0) << ") generator '"
+                  << preview.generator_name << "': "
+                  << detection.patches.size() << " overhang patches, "
+                  << detection.sharp_edges.size() << " sharp edges, "
+                  << detection.local_minima.size() << " local minima, "
+                  << stats.total_sites << " anchor sites -> "
+                  << stats.pillars_generated << " pillars. "
+                  << "Part elevation: " << region_z_elev << " mm" << std::endl;
+
+        if (preview.support_mesh.facets_count() == 0) {
+            continue;
+        }
+        total_pillars += stats.pillars_generated;
+
+        // Optional low-res visualization mesh for fast combined STL export
+        if (obj_cfg.support_export_mesh && obj_cfg.support_export_low_res &&
+            rcfg.support_export_circle_facets < rcfg.support_circle_facets) {
+            SupportPreviewOptions viz_opts;
+            viz_opts.use_low_res_facets     = true;
+            viz_opts.pack_flat_mesh_buffers = false;
+            viz_opts.build_triangle_mesh    = true;
+            SupportPreviewOutput viz_out = SupportPreviewEngine::generate(
+                region_meshes[region_id], region_bvhs[region_id], neighbor_bvhs, rcfg, region_z_elev, viz_opts);
+            if (viz_out.support_mesh.facets_count() > 0) {
+                combined_viz_lowres_mesh.merge(viz_out.support_mesh);
+            } else {
+                combined_viz_lowres_mesh.merge(preview.support_mesh);
+            }
+        }
+
+        // Co-slice this part's support mesh across all layers
+        std::vector<ExPolygons> raw_support_slices;
+        TriangleMeshSlicer<Z>(&preview.support_mesh).slice(z_slices, &raw_support_slices);
+        combined_support_mesh.merge(preview.support_mesh);
+
+        if (raw_support_slices.size() != this->layers.size()) {
+            std::cerr << "[3D Support] Unexpected support slice count on region " << region_id << std::endl;
+            continue;
+        }
+
+        // Run dedicated SupportScanStrategy using THIS region's SlmConfig onto THIS region's LayerRegion
+        const SupportScanStrategy strategy(rcfg);
+        std::queue<size_t> layer_queue;
+        for (size_t i = 0; i < this->layers.size(); ++i) layer_queue.push(i);
+
+        parallelize<size_t>(
+            layer_queue,
+            [this, region_id, &strategy, &raw_support_slices](size_t i) {
+                Layer* layer = this->layers[i];
+                if (layer == nullptr || region_id >= layer->regions.size() || raw_support_slices[i].empty()) return;
+                LayerRegion* layerm = layer->regions[region_id];
+                if (layerm == nullptr) return;
+
+                // Trim against combined layer->slices so supports never penetrate self or neighbor parts
+                const ExPolygons trimmed = strategy.trim_against_part(raw_support_slices[i],
+                                                                      layer->slices.expolygons);
+                if (trimmed.empty()) return;
+
+                SupportMesh::SupportLayerScanResult res = strategy.build_layer(trimmed, layer->id());
+                layerm->support_surfaces.set(res.islands, stSupport);
+                for (Lines& group : res.hatch_groups) {
+                    if (!group.empty()) layerm->hatches.emplace_back(std::move(group), stSupport);
+                }
+                layerm->support_contour_polylines = std::move(res.contours);
+                layerm->support_point_exposures   = std::move(res.point_exposures);
+                layerm->support_3d_generated      = true;
+            },
+            std::max(1, rcfg.threads)
+        );
+    }
+
+    if (combined_support_mesh.facets_count() == 0) {
+        std::cout << "[3D Support] No support required for this build (" << total_pillars << " pillars)." << std::endl;
+        return;
+    }
+
+    this->support_mesh_3d = std::move(combined_support_mesh);
+    std::cout << "[3D Support] Combined support mesh: " << this->support_mesh_3d.facets_count()
+              << " facets across " << num_regions << " region(s)." << std::endl;
+
+    // Attach combined 3D support mesh onto ModelObject with VolumeRole::SupportMesh
     for (int v_idx = static_cast<int>(object.volumes.size()) - 1; v_idx >= 0; --v_idx) {
         if (object.volumes[v_idx] != nullptr && object.volumes[v_idx]->is_support_mesh()) {
             object.delete_volume(static_cast<size_t>(v_idx));
@@ -151,117 +272,47 @@ void PrintObject::generate_3d_support_mesh()
                                      0.0f);
         ModelVolume* sup_vol = object.add_volume(world_support_mesh);
         if (sup_vol != nullptr) {
-            sup_vol->name = "DMLS_3D_Support_Mesh";
+            sup_vol->name     = "DMLS_3D_Support_Mesh";
             sup_vol->modifier = false;
-            sup_vol->role = VolumeRole::SupportMesh;
+            sup_vol->role     = VolumeRole::SupportMesh;
         }
     }
 
     // ---------------------------------------------------------------------
-    // 4. Optional STL export in physical build-plate coordinates
-    //    Supports lightweight low-resolution visualization export (support_export_low_res)
-    //    while preserving full-resolution support_mesh_3d for accurate layer co-slicing.
+    // 4. Optional finalized STL export in physical build-plate coordinates
     // ---------------------------------------------------------------------
-    if (cfg.support_export_mesh && this->_print != nullptr && !this->_print->support_export_dir.empty()) {
+    if (obj_cfg.support_export_mesh && !this->_print->support_export_dir.empty()) {
         const std::string model_name = this->_print->support_model_name.empty()
             ? std::string("Model") : this->_print->support_model_name;
         const std::filesystem::path out_dir(this->_print->support_export_dir);
         const std::filesystem::path out_path =
-            out_dir / (model_name + "_Supports_" + generator->name() + ".stl");
+            out_dir / (model_name + "_Supports_" + primary_generator_name + ".stl");
         const Pointf world_shift(unscale(this->_copies_shift.x), unscale(this->_copies_shift.y));
 
-        const TriangleMesh* mesh_to_export = &this->support_mesh_3d;
-        TriangleMesh low_res_mesh;
-        if (cfg.support_export_low_res &&
-            cfg.support_export_circle_facets < cfg.support_circle_facets) {
-            SlmConfig viz_cfg = cfg;
-            viz_cfg.support_circle_facets = cfg.support_export_circle_facets;
-            SupportBuildContext viz_ctx{part_mesh, bvh, viz_cfg, z_elevation};
-            SupportMeshBuilder viz_builder;
-            generator->generate(viz_ctx, detection, viz_builder);
-            if (!viz_builder.empty()) {
-                low_res_mesh = viz_builder.build_triangle_mesh();
-                if (low_res_mesh.facets_count() > 0) {
-                    mesh_to_export = &low_res_mesh;
-                }
-            }
-        }
+        const TriangleMesh& mesh_to_export = (combined_viz_lowres_mesh.facets_count() > 0)
+            ? combined_viz_lowres_mesh
+            : this->support_mesh_3d;
 
-        if (SupportMeshBuilder::export_mesh_to_file(*mesh_to_export, world_shift, out_path)) {
+        if (SupportMeshBuilder::export_mesh_to_file(mesh_to_export, world_shift, out_path)) {
             this->_print->support_exported_stl_path = out_path.string();
-            std::cout << "[3D Support] Visualization support mesh (" << mesh_to_export->facets_count()
-                      << " facets" << (mesh_to_export == &low_res_mesh ? ", low-res" : ", full-res")
-                      << ") exported: " << out_path.string() << std::endl;
-        } else {
-            std::cerr << "[3D Support] Failed to export support mesh: " << out_path.string() << std::endl;
         }
-
-        if (cfg.support_export_part_mesh) {
+        if (obj_cfg.support_export_part_mesh) {
             const std::filesystem::path part_out_path =
                 out_dir / (model_name + "_Part_Elevated.stl");
-            if (SupportMeshBuilder::export_mesh_to_file(part_mesh, world_shift, part_out_path)) {
+            if (SupportMeshBuilder::export_mesh_to_file(combined_part_mesh, world_shift, part_out_path)) {
                 this->_print->support_exported_part_stl_path = part_out_path.string();
-                std::cout << "[3D Support] Elevated part mesh exported: "
-                          << part_out_path.string() << std::endl;
             }
         }
     }
 
-    // ---------------------------------------------------------------------
-    // 5. Co-slice the support mesh at the exact mid-plane of every layer
-    // ---------------------------------------------------------------------
-    std::vector<float> z_slices;
-    z_slices.reserve(this->layers.size());
-    for (const Layer* layer : this->layers) {
-        z_slices.push_back(static_cast<float>(layer->print_z - 0.5 * layer->height));
-    }
-    // TriangleMeshSlicer requires monotonically non-decreasing Z values
-    if (!std::is_sorted(z_slices.begin(), z_slices.end())) {
-        std::cerr << "[3D Support] Layer Z values are not monotonic; aborting support co-slicing." << std::endl;
-        return;
-    }
-
-    std::vector<ExPolygons> raw_support_slices;
-    TriangleMeshSlicer<Z>(&this->support_mesh_3d).slice(z_slices, &raw_support_slices);
-    if (raw_support_slices.size() != this->layers.size()) {
-        std::cerr << "[3D Support] Unexpected support slice count; aborting." << std::endl;
-        return;
-    }
-
-    // ---------------------------------------------------------------------
-    // 6. Dedicated support scan strategy per layer (parallel, disjoint writes)
-    // ---------------------------------------------------------------------
-    const SupportScanStrategy strategy(cfg);
-    std::queue<size_t> layer_queue;
-    for (size_t i = 0; i < this->layers.size(); ++i) layer_queue.push(i);
-
-    parallelize<size_t>(
-        layer_queue,
-        [this, &strategy, &raw_support_slices](size_t i) {
-            Layer* layer = this->layers[i];
-            if (layer == nullptr || layer->regions.empty() || raw_support_slices[i].empty()) return;
-            LayerRegion* layerm = layer->regions.front();
-            if (layerm == nullptr) return;
-
-            const ExPolygons trimmed = strategy.trim_against_part(raw_support_slices[i],
-                                                                  layer->slices.expolygons);
-            if (trimmed.empty()) return;
-
-            SupportMesh::SupportLayerScanResult res = strategy.build_layer(trimmed, layer->id());
-            layerm->support_surfaces.set(res.islands, stSupport);
-            for (Lines& group : res.hatch_groups) {
-                if (!group.empty()) layerm->hatches.emplace_back(std::move(group), stSupport);
-            }
-            layerm->support_contour_polylines = std::move(res.contours);
-            layerm->support_point_exposures = std::move(res.point_exposures);
-            layerm->support_3d_generated = true;
-        },
-        std::max(1, cfg.threads)
-    );
-
     size_t layers_with_support = 0;
-    for (const Layer* layer : this->layers)
-        if (!layer->regions.empty() && layer->regions.front()->support_3d_generated) ++layers_with_support;
+    for (const Layer* layer : this->layers) {
+        bool any_sup = false;
+        for (const LayerRegion* lr : layer->regions) {
+            if (lr != nullptr && lr->support_3d_generated) { any_sup = true; break; }
+        }
+        if (any_sup) ++layers_with_support;
+    }
 
     const double elapsed_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - t_start).count();

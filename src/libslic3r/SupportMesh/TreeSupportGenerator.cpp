@@ -75,6 +75,7 @@ SupportMeshStats TreeSupportGenerator::generate(const SupportBuildContext& ctx,
     valid.reserve(detection.anchor_sites.size());
 
     for (const SupportAnchorSite& s : detection.anchor_sites) {
+        if (ctx.is_cancelled()) return stats;
         if (s.top_point.z <= min_gap) {
             stats.skipped_short_gaps++;
             continue;
@@ -82,7 +83,7 @@ SupportMeshStats TreeSupportGenerator::generate(const SupportBuildContext& ctx,
         SupportRayHit hit;
         ValidatedSite vs;
         vs.site = s;
-        if (bvh.raycast_down(s.top_point.x, s.top_point.y, s.top_point.z, hit, s.source_facet_idx, 2.0e-3)) {
+        if (ctx.raycast_down_all(s.top_point.x, s.top_point.y, s.top_point.z, hit, s.source_facet_idx, 2.0e-3)) {
             if (cfg.support_buildplate_only) continue;
             vs.target = AnchorTarget::PartUpskin;
             vs.z_bot = std::max(0.0, static_cast<double>(hit.z));
@@ -107,6 +108,7 @@ SupportMeshStats TreeSupportGenerator::generate(const SupportBuildContext& ctx,
     OverhangDetectionResult fallback_single_sites;
 
     for (size_t i = 0; i < valid.size(); ++i) {
+        if (ctx.is_cancelled()) return stats;
         if (assigned[i]) continue;
         const ValidatedSite& seed = valid[i];
         const double seed_gap = seed.site.top_point.z - seed.z_bot;
@@ -161,7 +163,8 @@ SupportMeshStats TreeSupportGenerator::generate(const SupportBuildContext& ctx,
         AnchorTarget trunk_target = AnchorTarget::BuildPlate;
         double trunk_z_bot = 0.0;
         Pointf3 trunk_bot_n(0.0, 0.0, 1.0);
-        if (bvh.raycast_down(tx, ty, min_neck_z < 1e20 ? min_neck_z : max_member_z - 0.2, trunk_hit, -1, 2.0e-3)) {
+        const MeshBVH* trunk_bot_bvh = &bvh;
+        if (ctx.raycast_down_all(tx, ty, min_neck_z < 1e20 ? min_neck_z : max_member_z - 0.2, trunk_hit, -1, 2.0e-3, &trunk_bot_bvh)) {
             if (cfg.support_buildplate_only) {
                 for (size_t idx : members) fallback_single_sites.anchor_sites.push_back(valid[idx].site);
                 continue;
@@ -186,7 +189,7 @@ SupportMeshStats TreeSupportGenerator::generate(const SupportBuildContext& ctx,
         // Check trunk lateral clearance from part walls
         bool trunk_clear = (z_junc >= min_trunk_top);
         if (trunk_clear) {
-            const double d2 = bvh.min_lateral_distance_sq(
+            const double d2 = ctx.min_lateral_distance_sq_all(
                 tx, ty, trunk_z_bot + 0.3, z_junc, r_trunk + xy_clear);
             if (d2 < (r_trunk + 0.5 * xy_clear) * (r_trunk + 0.5 * xy_clear)) {
                 trunk_clear = false;
@@ -209,7 +212,8 @@ SupportMeshStats TreeSupportGenerator::generate(const SupportBuildContext& ctx,
             }
         } else {
             double bgx = 0.0, bgy = 0.0;
-            estimate_local_slope(bvh, tx, ty, trunk_z_bot, trunk_bot_n, 0.85 * r_tip, +1, bgx, bgy);
+            const MeshBVH& bot_bvh_ref = (trunk_bot_bvh != nullptr) ? *trunk_bot_bvh : bvh;
+            estimate_local_slope(bot_bvh_ref, tx, ty, trunk_z_bot, trunk_bot_n, 0.85 * r_tip, +1, bgx, bgy);
             const double z_bcap = std::max(0.001, trunk_z_bot - pen_z - 0.45 * r_tip * std::hypot(bgx, bgy));
             const double r_bc = cfg.support_bottom_teeth_enabled ? std::min(r_trunk, 1.3 * r_tip) : r_trunk;
             trunk_rings.push_back(RingSpec{z_bcap, r_bc, bgx, bgy});

@@ -581,5 +581,78 @@ double MeshBVH::min_lateral_distance_sq(double x, double y,
     return best_d2;
 }
 
+bool SupportBuildContext::raycast_down_all(double x, double y, double z_start,
+                                           SupportRayHit& out_hit,
+                                           int ignore_self_facet_idx,
+                                           double min_t,
+                                           const MeshBVH** out_hit_bvh) const noexcept {
+    out_hit = SupportRayHit{};
+    if (out_hit_bvh) *out_hit_bvh = nullptr;
+
+    SupportRayHit best_hit;
+    bool any_hit = part_bvh.raycast_down(x, y, z_start, best_hit, ignore_self_facet_idx, min_t);
+    const MeshBVH* best_bvh = any_hit ? &part_bvh : nullptr;
+
+    constexpr double kXYEps = 1e-5;
+    for (const MeshBVH* nb : neighbor_bvhs) {
+        if (nb == nullptr || nb == &part_bvh || nb->empty()) continue;
+        const BoundingBoxf3& bb = nb->bounds();
+        if (x < bb.min.x - kXYEps || x > bb.max.x + kXYEps ||
+            y < bb.min.y - kXYEps || y > bb.max.y + kXYEps ||
+            bb.min.z >= z_start - min_t + kXYEps) {
+            continue;
+        }
+        if (any_hit && bb.max.z <= best_hit.z) continue;
+
+        SupportRayHit cand;
+        if (nb->raycast_down(x, y, z_start, cand, -1, min_t)) {
+            if (!any_hit || cand.z > best_hit.z) {
+                best_hit = cand;
+                best_bvh = nb;
+                any_hit = true;
+            }
+        }
+    }
+
+    if (any_hit) {
+        out_hit = best_hit;
+        if (out_hit_bvh) *out_hit_bvh = best_bvh;
+    }
+    return any_hit;
+}
+
+double SupportBuildContext::min_lateral_distance_sq_all(double x, double y,
+                                                        double z_min, double z_max,
+                                                        double search_radius,
+                                                        Pointf* out_closest_xy) const noexcept {
+    Pointf best_pt(x, y);
+    double best_d2 = part_bvh.min_lateral_distance_sq(x, y, z_min, z_max, search_radius, &best_pt);
+    if (best_d2 <= 1e-12) {
+        if (out_closest_xy) *out_closest_xy = best_pt;
+        return 0.0;
+    }
+
+    for (const MeshBVH* nb : neighbor_bvhs) {
+        if (nb == nullptr || nb == &part_bvh || nb->empty()) continue;
+        const BoundingBoxf3& bb = nb->bounds();
+        if (bb.max.z < z_min || bb.min.z > z_max) continue;
+        if (x < bb.min.x - search_radius || x > bb.max.x + search_radius ||
+            y < bb.min.y - search_radius || y > bb.max.y + search_radius) {
+            continue;
+        }
+
+        Pointf cand_pt(x, y);
+        const double cand_d2 = nb->min_lateral_distance_sq(x, y, z_min, z_max, search_radius, &cand_pt);
+        if (cand_d2 < best_d2) {
+            best_d2 = cand_d2;
+            best_pt = cand_pt;
+            if (best_d2 <= 1e-12) break;
+        }
+    }
+
+    if (out_closest_xy) *out_closest_xy = best_pt;
+    return best_d2;
+}
+
 } // namespace SupportMesh
 } // namespace Slic3r

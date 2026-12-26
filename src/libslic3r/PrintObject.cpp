@@ -43,7 +43,10 @@ PrintObject::PrintObject(Print* print, ModelObject* model_object, const Bounding
 
         // Scale the object size and store it
         Pointf3 size = modobj_bbox.size();
-        this->size = Point3(scale_(size.x), scale_(size.y), scale_(size.z));
+        const coordf_t effective_size_z = (print != nullptr && print->jconfig.explicit_world_z)
+            ? std::max<coordf_t>(0.0, modobj_bbox.max.z)
+            : size.z;
+        this->size = Point3(scale_(size.x), scale_(size.y), scale_(effective_size_z));
     }
     
     this->reload_model_instances();
@@ -786,10 +789,9 @@ void PrintObject::_slice()
     coordf_t first_layer_height = this->jconfig.first_layer_thickness;//.get_abs_value(this->config.layer_height.value);
 
 
-    // take raft layers into account
+    // take raft layers into account (ignored when GUI supplies explicit world zpos)
     int id = 0;
-    //this->config.raft_layers=0;  // for slm
-    if (this->jconfig.anchors > 0) {
+    if (!this->jconfig.explicit_world_z && this->jconfig.anchors > 0) {
 
         id = static_cast<int>(this->jconfig.anchors/this->jconfig.anchors_layer_thickness);
 
@@ -989,11 +991,12 @@ PrintObject::_slice_region(size_t region_id, std::vector<float> z, bool modifier
     // consider the first one
     TransformationMatrix trafo = object.instances[0]->get_trafo_matrix(true);
 
-    // align mesh to Z = 0 (it should be already aligned actually) and apply XY shift
+    // align mesh to Z = 0 in legacy mode, or preserve exact world Z when explicit_world_z is active
+    const double z_shift = this->jconfig.explicit_world_z ? 0.0 : -object.bounding_box().min.z;
     trafo.applyLeft(TransformationMatrix::mat_translation(
         -unscale(this->_copies_shift.x),
         -unscale(this->_copies_shift.y),
-        -object.bounding_box().min.z
+        z_shift
     ));
 
     for (const auto& i : region_volumes) {
@@ -1097,11 +1100,13 @@ PrintObject::slice()
         layer->make_slices();
     }
     
-    // remove empty layers from bottom
-    while (!this->layers.empty() && this->get_layer(0)->slices.empty()) {
-        this->delete_layer(0);
-        for (Layer* layer : this->layers)
-            layer->set_id(layer->id()-1);
+    // remove empty layers from bottom (except in explicit_world_z mode when 3D supports span Z=0..zpos)
+    if (!(this->jconfig.explicit_world_z && this->jconfig.support_material && this->jconfig.support_3d_mesh_enabled)) {
+        while (!this->layers.empty() && this->get_layer(0)->slices.empty()) {
+            this->delete_layer(0);
+            for (Layer* layer : this->layers)
+                layer->set_id(layer->id()-1);
+        }
     }
     
     // simplify slices if required
@@ -1142,8 +1147,17 @@ PrintObject::make_perimeters()
         return; // make this throw an exception instead?
     }
 
-    // if we don't have any perimeters, we don't need to do anything
-    if (this->jconfig.perimeters == 0) {
+    // Skip perimeter generation only if every region (and object fallback) has perimeters == 0
+    bool any_perimeters = (this->jconfig.perimeters > 0);
+    if (!any_perimeters && this->_print != nullptr) {
+        for (const PrintRegion* r : this->_print->regions) {
+            if (r != nullptr && r->jconfig.perimeters > 0) {
+                any_perimeters = true;
+                break;
+            }
+        }
+    }
+    if (!any_perimeters) {
         this->state.set_done(posPerimeters);
         return;
     }
@@ -1173,10 +1187,11 @@ PrintObject::make_perimeters()
     FOREACH_REGION(this->_print, region_it) {
         size_t region_id = region_it - this->_print->regions.begin();
         const PrintRegion &region = **region_it;
+        const SlmConfig &rcfg = region.jconfig;
         
-        if (!jconfig.extra_perimeters
-            || jconfig.perimeters == 0
-            || jconfig.fill_density == 0
+        if (!rcfg.extra_perimeters
+            || rcfg.perimeters == 0
+            || rcfg.fill_density == 0
             || this->layer_count() < 2) continue;
         
         for (size_t i = 0; i <= (this->layer_count()-2); ++i) {
@@ -1197,10 +1212,10 @@ PrintObject::make_perimeters()
             for (Polygons::const_iterator it = upper_layerm_polygons.begin(); it != upper_layerm_polygons.end(); ++it)
                 total_loop_length += it->length();
             
-            const coord_t perimeter_spacing     =scale_(jconfig.hatch_spacing );//layerm.flow(frPerimeter).scaled_spacing();
+            const coord_t perimeter_spacing     = scale_(rcfg.hatch_spacing);
             const Flow ext_perimeter_flow       = layerm.flow(frExternalPerimeter);
-            const coord_t ext_perimeter_width   = scale_(jconfig.hatch_spacing );//ext_perimeter_flow.scaled_width();
-            const coord_t ext_perimeter_spacing = scale_(jconfig.hatch_spacing );//ext_perimeter_flow.scaled_spacing();
+            const coord_t ext_perimeter_width   = scale_(rcfg.hatch_spacing);
+            const coord_t ext_perimeter_spacing = scale_(rcfg.hatch_spacing);
             
             for (Surfaces::iterator slice = layerm.slices.surfaces.begin();
                 slice != layerm.slices.surfaces.end(); ++slice) {
@@ -1883,8 +1898,8 @@ void PrintObject::add_anchor_layers()
     coordf_t anchor_thickness = this->jconfig.anchors_layer_thickness;
     coordf_t total_anchor_height = this->jconfig.anchors;
     
-    // Early return if no anchors needed
-    if (total_anchor_height <= 0) {
+    // Early return if GUI supplies authoritative world Z or no anchors needed
+    if (this->jconfig.explicit_world_z || total_anchor_height <= 0) {
         return;
     }
     

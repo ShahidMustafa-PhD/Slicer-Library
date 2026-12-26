@@ -165,9 +165,11 @@ inline bool is_too_close_xy_z(const Pointf3& cand,
 OverhangDetectionResult OverhangDetector::detect_and_sample(
     const TriangleMesh& elevated_part_mesh,
     const MeshBVH& /*bvh*/,
-    const SlmConfig& cfg) const {
+    const SlmConfig& cfg,
+    const std::atomic<bool>* cancel_flag) const {
 
     OverhangDetectionResult result;
+    if (is_support_cancelled(cancel_flag)) return result;
     const int n_facets = elevated_part_mesh.stl.stats.number_of_facets;
     if (n_facets <= 0 || elevated_part_mesh.stl.facet_start == nullptr) {
         return result;
@@ -256,6 +258,7 @@ OverhangDetectionResult OverhangDetector::detect_and_sample(
     const double rim_spacing = std::max(cfg.support_pillar_diameter * 1.10, 0.85 * base_spacing);
 
     for (const OverhangPatch& patch : result.patches) {
+        if (is_support_cancelled(cancel_flag)) return result;
         if (patch.facet_indices.empty()) continue;
 
         // Small overhang patch fallback: single anchor at area-weighted 3D centroid
@@ -460,6 +463,7 @@ OverhangDetectionResult OverhangDetector::detect_and_sample(
 
         const double max_edge_tan = std::tan(crit_rad);
         for (const auto& kv : edge_map) {
+            if (is_support_cancelled(cancel_flag)) return result;
             const EdgeRef& ref = kv.second;
             if (ref.f1 < 0 || ref.f2 < 0) continue;
             // Skip if either adjacent facet was already covered by an area overhang patch
@@ -554,6 +558,7 @@ OverhangDetectionResult OverhangDetector::detect_and_sample(
         std::vector<uint8_t> visited(static_cast<size_t>(n_verts), 0);
 
         for (int v0 = 0; v0 < n_verts; ++v0) {
+            if ((v0 & 511) == 0 && is_support_cancelled(cancel_flag)) return result;
             if (visited[v0] || adj[v0].empty()) continue;
             const float z0 = stl.v_shared[v0].z;
             if (z0 <= z_ground_eps) {

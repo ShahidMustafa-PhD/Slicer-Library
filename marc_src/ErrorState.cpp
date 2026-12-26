@@ -3,12 +3,20 @@
 
 namespace Marc {
 
+namespace {
+thread_local std::string t_thread_last_error;
+} // namespace
+
 ErrorState& ErrorState::instance() {
     static ErrorState inst;
     return inst;
 }
 
 void ErrorState::set_error(const std::string& message) {
+    try {
+        t_thread_last_error = message;
+    } catch (...) {
+    }
     {
         std::lock_guard<std::mutex> lock(error_mutex);
         last_error = message;
@@ -18,6 +26,7 @@ void ErrorState::set_error(const std::string& message) {
 
 void ErrorState::clear_error() noexcept {
     try {
+        t_thread_last_error.clear();
         std::lock_guard<std::mutex> lock(error_mutex);
         last_error.clear();
     } catch (...) {
@@ -25,18 +34,23 @@ void ErrorState::clear_error() noexcept {
 }
 
 const char* ErrorState::get_last_error() noexcept {
-    static thread_local std::string tls_snapshot;
     try {
+        if (!t_thread_last_error.empty()) {
+            return t_thread_last_error.c_str();
+        }
         std::lock_guard<std::mutex> lock(error_mutex);
-        tls_snapshot = last_error;
+        t_thread_last_error = last_error;
     } catch (...) {
         return "Error retrieving last error state.";
     }
-    return tls_snapshot.c_str();
+    return t_thread_last_error.c_str();
 }
 
 bool ErrorState::has_error() noexcept {
     try {
+        if (!t_thread_last_error.empty()) {
+            return true;
+        }
         std::lock_guard<std::mutex> lock(error_mutex);
         return !last_error.empty();
     } catch (...) {

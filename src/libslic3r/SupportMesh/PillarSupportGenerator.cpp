@@ -105,6 +105,7 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
     builder.reserve_pillars(detection.anchor_sites.size(), circle_facets);
 
     for (const SupportAnchorSite& site : detection.anchor_sites) {
+        if (ctx.is_cancelled()) return stats;
         double px = site.top_point.x;
         double py = site.top_point.y;
         double z_top = site.top_point.z;
@@ -121,8 +122,9 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
         AnchorTarget target = AnchorTarget::BuildPlate;
         double z_bot = 0.0;
         Pointf3 bot_normal(0.0, 0.0, 1.0);
+        const MeshBVH* hit_bot_bvh = &bvh;
 
-        if (bvh.raycast_down(px, py, z_top, down_hit, src_facet, 2.0e-3)) {
+        if (ctx.raycast_down_all(px, py, z_top, down_hit, src_facet, 2.0e-3, &hit_bot_bvh)) {
             if (cfg.support_buildplate_only) {
                 continue; // User disabled part-to-part supports
             }
@@ -151,7 +153,7 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
         if (z_check_hi > z_check_lo + 0.05) {
             const double req_clear = r_shaft + xy_clear;
             Pointf wall_xy;
-            double d2 = bvh.min_lateral_distance_sq(px, py, z_check_lo, z_check_hi, req_clear, &wall_xy);
+            double d2 = ctx.min_lateral_distance_sq_all(px, py, z_check_lo, z_check_hi, req_clear, &wall_xy);
             if (d2 < req_clear * req_clear) {
                 bool adjusted = false;
                 const double dist = std::sqrt(std::max(0.0, d2));
@@ -175,7 +177,8 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
                         Pointf3 cand_bot_n(0.0, 0.0, 1.0);
                         bool valid_target = true;
 
-                        if (bvh.raycast_down(cand_x, cand_y, top_probe.z, bot_probe, top_probe.facet_idx, 2.0e-3)) {
+                        const MeshBVH* cand_bot_bvh = &bvh;
+                        if (ctx.raycast_down_all(cand_x, cand_y, top_probe.z, bot_probe, top_probe.facet_idx, 2.0e-3, &cand_bot_bvh)) {
                             if (cfg.support_buildplate_only) {
                                 valid_target = false;
                             } else {
@@ -189,7 +192,7 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
                             const double cand_lo = cand_z_bot + ((cand_target == AnchorTarget::PartUpskin) ? end_guard : 0.05);
                             const double cand_hi = top_probe.z - end_guard;
                             const double cand_d2 = (cand_hi > cand_lo + 0.05)
-                                ? bvh.min_lateral_distance_sq(cand_x, cand_y, cand_lo, cand_hi, req_clear)
+                                ? ctx.min_lateral_distance_sq_all(cand_x, cand_y, cand_lo, cand_hi, req_clear)
                                 : (req_clear * req_clear);
                             if (cand_d2 > d2) {
                                 px = cand_x;
@@ -199,6 +202,7 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
                                 target = cand_target;
                                 z_bot = cand_z_bot;
                                 bot_normal = cand_bot_n;
+                                hit_bot_bvh = cand_bot_bvh;
                                 gap_h = z_top - z_bot;
                                 d2 = cand_d2;
                                 adjusted = true;
@@ -241,7 +245,8 @@ SupportMeshStats PillarSupportGenerator::generate(const SupportBuildContext& ctx
         double bot_gx = 0.0, bot_gy = 0.0;
         double z_bot_cap = 0.0;
         if (target == AnchorTarget::PartUpskin) {
-            estimate_surface_slope(bvh, px, py, z_bot, bot_normal, 0.85 * r_tip, +1, bot_gx, bot_gy);
+            const MeshBVH& bot_bvh_ref = (hit_bot_bvh != nullptr) ? *hit_bot_bvh : bvh;
+            estimate_surface_slope(bot_bvh_ref, px, py, z_bot, bot_normal, 0.85 * r_tip, +1, bot_gx, bot_gy);
             const double bot_slope_reach = 0.45 * r_tip * std::hypot(bot_gx, bot_gy);
             z_bot_cap = std::max(0.001, z_bot - pen_z - bot_slope_reach);
         }

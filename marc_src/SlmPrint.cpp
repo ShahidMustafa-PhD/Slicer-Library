@@ -586,22 +586,46 @@ void SlmPrint::readSlmConfig(const std::filesystem::path& configfile_json)
 // Add to SlmPrint class in SlmPrint.hpp
 
 void SlmPrint::apply_all_configs() {
+    this->apply_all_configs({});
+}
+
+void SlmPrint::apply_all_configs(const std::vector<SlmConfig>& per_region_configs) {
     try {
-        // Apply the loaded SlmConfig to the underlying Print object
-        this->print().apply_slm_config(this->jconfig);
+        this->jconfig.explicit_world_z = this->explicit_placement;
+        std::vector<SlmConfig> resolved = per_region_configs;
+        for (SlmConfig& rcfg : resolved) {
+            rcfg.explicit_world_z = this->explicit_placement;
+        }
+        // Apply the loaded global + per-region SlmConfigs to the underlying Print structure
+        this->print().apply_slm_config(this->jconfig, resolved);
         
         std::cout << "Applied SlmConfig from SlmPrint to Print structure" << std::endl;
         
-        // For BuildStyles, we need additional logic to map them to specific regions or features
         if (!buildStyles.empty()) {
             std::cout << "Setting up " << buildStyles.size() << " build styles for future processing" << std::endl;
-            
-            // Here you might create a mapping between build styles and specific 
-            // print regions or surface types for use during processing
-            // This depends on your specific requirements
         }
     } catch (const std::exception& e) {
         std::cerr << "Error applying configuration in SlmPrint: " << e.what() << std::endl;
+    }
+}
+
+void SlmPrint::clear_job_state() noexcept {
+    try {
+        this->object = nullptr;
+        this->last_marc_file_path_.clear();
+        this->last_svg_dir_path_.clear();
+        this->last_support_stl_path_.clear();
+        this->last_part_stl_path_.clear();
+        this->current_legend_.clear();
+        this->part_entries_.clear();
+
+        Slic3r::Print& p = this->print();
+        p.support_exported_stl_path.clear();
+        p.support_exported_part_stl_path.clear();
+        p.skirt.clear();
+        p.brim.clear();
+        p.clear_objects();
+    } catch (...) {
     }
 }
 //------------------------------------------------------------------Writing to *.marcfile
@@ -610,13 +634,11 @@ void SlmPrint::to_marc(const std::string& outputDir)
 {
     this->last_marc_file_path_.clear();
 
-    // Get the print object
     const Slic3r::Print& print = this->print();
     if (print.objects.empty() || print.objects[0] == nullptr) {
-        throw std::runtime_error("No print object found for export to MARC.");
+        throw std::runtime_error("No print object found for export to MARC v2.");
     }
 
-    const Slic3r::PrintObject* printObject = print.objects[0];
     std::unique_ptr<Marc::MarcFile> marcFile = std::make_unique<Marc::MarcFile>();
 
     std::filesystem::path outputDirPath(outputDir);
@@ -626,17 +648,18 @@ void SlmPrint::to_marc(const std::string& outputDir)
     std::filesystem::path marcFilePath = outputDirPath / (resolvedModelName + "_Slice.marc");
     std::string filename = marcFilePath.string();
 
-    std::cout << "Exporting MARC file to: " << filename << std::endl;
+    std::cout << "Exporting MARC v2 file to: " << filename << std::endl;
 
-    // Extract all layers (including DMLS thermal segments) into Marc format
-    marcFile->addLayers(printObject);
-
-    // Write [model name]_Slice.marc into OutPut
-    if (marcFile->writeToFile(filename)) {
+    // Stream self-contained .marc v2 (PartEntry[] + LaserParamRecord[] + ordered ScanBlocks + CRC32)
+    if (marcFile->exportV2FromPrint(filename, print, this->jconfig, this->part_entries_,
+                                    this->bed_width_, this->bed_depth_)) {
         this->last_marc_file_path_ = filename;
-        std::cout << "MARC file written successfully" << std::endl;
+        std::cout << "MARC v2 file written successfully ("
+                  << marcFile->header.totalLayers << " layers, "
+                  << marcFile->header.partCount << " parts, "
+                  << marcFile->header.paramSetCount << " laser param sets)" << std::endl;
     } else {
-        throw std::runtime_error("Failed to write MARC slice file: " + filename);
+        throw std::runtime_error("Failed to write MARC v2 slice file: " + filename);
     }
 }
 

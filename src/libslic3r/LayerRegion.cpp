@@ -42,16 +42,17 @@ LayerRegion::make_perimeters(const SurfaceCollection &slices, SurfaceCollection*
 {
     this->perimeters.clear();
     this->thin_fills.clear();
+
+    const SlmConfig& region_cfg = (this->region() != nullptr)
+        ? this->region()->jconfig
+        : this->layer()->object()->print()->jconfig;
     
     PerimeterGenerator g(
         // input:
         &slices,
         this->layer()->height,
         this->flow(frPerimeter),
-       // &this->region()->config,
-       // &this->layer()->object()->config,
-       // &this->layer()->object()->print()->config,
-        this->layer()->object()->print()->jconfig,
+        region_cfg,
         // output:
         &this->perimeters,
         &this->thin_fills,

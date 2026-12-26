@@ -14,13 +14,14 @@ namespace SupportMesh {
 
 namespace {
 
-bool resolve_contour_column(const MeshBVH& bvh,
-                            const SlmConfig& cfg,
+bool resolve_contour_column(const SupportBuildContext& ctx,
                             double x, double y, double z_hint,
                             double wall_half_w,
                             AnchorTarget& out_target,
                             double& out_z_top,
                             double& out_z_bot) noexcept {
+    const MeshBVH& bvh = ctx.part_bvh;
+    const SlmConfig& cfg = ctx.config;
     SupportRayHit top_hit;
     if (!bvh.probe_surface_near_z(x, y, z_hint, 3.0, -1, top_hit)) {
         out_z_top = z_hint;
@@ -31,7 +32,7 @@ bool resolve_contour_column(const MeshBVH& bvh,
     SupportRayHit bot_hit;
     out_target = AnchorTarget::BuildPlate;
     out_z_bot = 0.0;
-    if (bvh.raycast_down(x, y, out_z_top, bot_hit, top_hit.hit ? top_hit.facet_idx : -1, 2.0e-3)) {
+    if (ctx.raycast_down_all(x, y, out_z_top, bot_hit, top_hit.hit ? top_hit.facet_idx : -1, 2.0e-3)) {
         if (cfg.support_buildplate_only) return false;
         out_target = AnchorTarget::PartUpskin;
         out_z_bot = std::max(0.0, static_cast<double>(bot_hit.z));
@@ -45,7 +46,7 @@ bool resolve_contour_column(const MeshBVH& bvh,
     const double zhi = out_z_top - guard;
     if (zhi > zlo + 0.05) {
         const double req = wall_half_w + 0.60 * cfg.support_xy_clearance;
-        if (bvh.min_lateral_distance_sq(x, y, zlo, zhi, req) < req * req) {
+        if (ctx.min_lateral_distance_sq_all(x, y, zlo, zhi, req) < req * req) {
             return false;
         }
     }
@@ -54,8 +55,7 @@ bool resolve_contour_column(const MeshBVH& bvh,
 
 void emit_contour_loop_panels(const Polygon& poly,
                               double z_hint,
-                              const MeshBVH& bvh,
-                              const SlmConfig& cfg,
+                              const SupportBuildContext& ctx,
                               double wall_thick,
                               double tip_thick,
                               double flare_thick,
@@ -67,11 +67,13 @@ void emit_contour_loop_panels(const Polygon& poly,
     if (poly.points.size() < 2) return;
     constexpr double kPanelLen = 2.00;
     constexpr double kSlotGap  = 0.40;
+    const SlmConfig& cfg = ctx.config;
     const double pen_z = cfg.support_tooth_penetration;
     const size_t n = poly.points.size();
     double gap_debt = 0.0;
 
     for (size_t i = 0; i < n; ++i) {
+        if (ctx.is_cancelled()) return;
         const double x0 = unscale(poly.points[i].x);
         const double y0 = unscale(poly.points[i].y);
         const double x1 = unscale(poly.points[(i + 1) % n].x);
@@ -96,8 +98,8 @@ void emit_contour_loop_panels(const Polygon& poly,
                 const Pointf pb(x0 + s_end * ux, y0 + s_end * uy);
                 AnchorTarget ta, tb;
                 double zta = 0.0, zba = 0.0, ztb = 0.0, zbb = 0.0;
-                if (resolve_contour_column(bvh, cfg, pa.x, pa.y, z_hint, 0.5 * wall_thick, ta, zta, zba) &&
-                    resolve_contour_column(bvh, cfg, pb.x, pb.y, zta, 0.5 * wall_thick, tb, ztb, zbb) &&
+                if (resolve_contour_column(ctx, pa.x, pa.y, z_hint, 0.5 * wall_thick, ta, zta, zba) &&
+                    resolve_contour_column(ctx, pb.x, pb.y, zta, 0.5 * wall_thick, tb, ztb, zbb) &&
                     ta == tb && std::fabs(zba - zbb) <= 1.5) {
 
                     const double bot_pen = (ta == AnchorTarget::PartUpskin) ? pen_z : 0.0;
@@ -135,7 +137,6 @@ SupportMeshStats ContourSupportGenerator::generate(const SupportBuildContext& ct
     stats.total_sites = detection.anchor_sites.size();
 
     const SlmConfig& cfg = ctx.config;
-    const MeshBVH& bvh = ctx.part_bvh;
     const stl_file& stl = ctx.elevated_part_mesh.stl;
 
     const double wall_thick   = std::max(0.32, 3.5 * cfg.beam_diameter);
@@ -149,6 +150,7 @@ SupportMeshStats ContourSupportGenerator::generate(const SupportBuildContext& ct
 
     // 1. Concentric perimeter ribbon walls on overhanging area patches
     for (const OverhangPatch& patch : detection.patches) {
+        if (ctx.is_cancelled()) return stats;
         if (patch.area_xy < std::max(cfg.support_min_island_area, 0.8) ||
             patch.facet_indices.empty() || stl.facet_start == nullptr) {
             continue;
@@ -183,12 +185,13 @@ SupportMeshStats ContourSupportGenerator::generate(const SupportBuildContext& ct
         size_t patch_panels = 0;
 
         for (int depth = 0; depth < 16 && !rings.empty(); ++depth) {
+            if (ctx.is_cancelled()) return stats;
             for (const ExPolygon& ex : rings) {
-                emit_contour_loop_panels(ex.contour, z_patch_avg, bvh, cfg,
+                emit_contour_loop_panels(ex.contour, z_patch_avg, ctx,
                                          wall_thick, tip_thick, flare_thick, flare_h, tip_h,
                                          builder, stats, patch_panels);
                 for (const Polygon& hole : ex.holes) {
-                    emit_contour_loop_panels(hole, z_patch_avg, bvh, cfg,
+                    emit_contour_loop_panels(hole, z_patch_avg, ctx,
                                              wall_thick, tip_thick, flare_thick, flare_h, tip_h,
                                              builder, stats, patch_panels);
                 }
@@ -204,13 +207,14 @@ SupportMeshStats ContourSupportGenerator::generate(const SupportBuildContext& ct
     // 2. Thin line-support walls along 1D sharp downward crease edges
     const double pen_z = cfg.support_tooth_penetration;
     for (const OverhangEdgeSegment& seg : detection.sharp_edges) {
+        if (ctx.is_cancelled()) return stats;
         const double len_xy = std::hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y);
         if (len_xy < 0.70) continue;
 
         AnchorTarget ta, tb;
         double zta = 0.0, zba = 0.0, ztb = 0.0, zbb = 0.0;
-        if (!resolve_contour_column(bvh, cfg, seg.a.x, seg.a.y, seg.a.z, 0.5 * wall_thick, ta, zta, zba)) continue;
-        if (!resolve_contour_column(bvh, cfg, seg.b.x, seg.b.y, seg.b.z, 0.5 * wall_thick, tb, ztb, zbb)) continue;
+        if (!resolve_contour_column(ctx, seg.a.x, seg.a.y, seg.a.z, 0.5 * wall_thick, ta, zta, zba)) continue;
+        if (!resolve_contour_column(ctx, seg.b.x, seg.b.y, seg.b.z, 0.5 * wall_thick, tb, ztb, zbb)) continue;
         if (ta != tb || std::fabs(zba - zbb) > 1.5) continue;
 
         const double bot_pen = (ta == AnchorTarget::PartUpskin) ? pen_z : 0.0;

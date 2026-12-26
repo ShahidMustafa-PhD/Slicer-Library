@@ -27,6 +27,7 @@ SupportMeshStats GussetSupportGenerator::generate(const SupportBuildContext& ctx
     OverhangDetectionResult fallback_pillar_sites;
 
     for (const SupportAnchorSite& site : detection.anchor_sites) {
+        if (ctx.is_cancelled()) return stats;
         const double px = site.top_point.x;
         const double py = site.top_point.y;
         const double z_top = site.top_point.z;
@@ -36,10 +37,10 @@ SupportMeshStats GussetSupportGenerator::generate(const SupportBuildContext& ctx
             continue;
         }
 
-        // Check vertical clearance below this site
+        // Check vertical clearance below this site (including neighboring parts)
         SupportRayHit down_hit;
         double z_floor = 0.0;
-        if (bvh.raycast_down(px, py, z_top, down_hit, site.source_facet_idx, 2.0e-3)) {
+        if (ctx.raycast_down_all(px, py, z_top, down_hit, site.source_facet_idx, 2.0e-3)) {
             z_floor = std::max(0.0, static_cast<double>(down_hit.z));
         }
         const double avail_drop = z_top - z_floor;

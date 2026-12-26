@@ -48,6 +48,14 @@ public:
     bool empty() const noexcept { return facets_.empty(); }
     size_t vertex_count() const noexcept { return vertices_.size(); }
     size_t facet_count() const noexcept { return facets_.size(); }
+    const Pointf3s& vertices() const noexcept { return vertices_; }
+    const Point3s& facets() const noexcept { return facets_; }
+
+    /// Compute exact signed divergence volume (mm^3) and Z bounds (mm) in O(V + F)
+    /// without invoking admesh topological repair (ideal for real-time GUI preview).
+    void compute_fast_metrics(double& out_volume_mm3,
+                              double& out_min_z_mm,
+                              double& out_max_z_mm) const noexcept;
 
     /// Append a closed, watertight 2-manifold vertical column defined by >= 2 coaxial rings
     /// ordered from bottom (index 0) to top (index K-1).

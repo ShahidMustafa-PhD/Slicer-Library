@@ -7,6 +7,7 @@
 #include "../TriangleMesh.hpp"
 #include "../SlmConfig.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <string>
@@ -83,11 +84,32 @@ struct OverhangDetectionResult {
     std::vector<SupportAnchorSite> anchor_sites;
 };
 
+inline bool is_support_cancelled(const std::atomic<bool>* flag) noexcept {
+    return flag != nullptr && flag->load(std::memory_order_relaxed);
+}
+
 struct SupportBuildContext {
     const TriangleMesh& elevated_part_mesh;
     const MeshBVH& part_bvh;
     const SlmConfig& config;
     double z_elevation = 0.0;
+    std::vector<const MeshBVH*> neighbor_bvhs{};
+    const std::atomic<bool>* cancel_flag = nullptr;
+
+    bool is_cancelled() const noexcept {
+        return is_support_cancelled(cancel_flag);
+    }
+
+    bool raycast_down_all(double x, double y, double z_start,
+                          SupportRayHit& out_hit,
+                          int ignore_self_facet_idx = -1,
+                          double min_t = 1e-3,
+                          const MeshBVH** out_hit_bvh = nullptr) const noexcept;
+
+    double min_lateral_distance_sq_all(double x, double y,
+                                       double z_min, double z_max,
+                                       double search_radius,
+                                       Pointf* out_closest_xy = nullptr) const noexcept;
 };
 
 struct SupportMeshStats {

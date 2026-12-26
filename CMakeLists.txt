@@ -288,6 +288,7 @@ add_library(slic3r STATIC
     ${LIBDIR}/libslic3r/SupportMesh/BlockSupportGenerator.cpp
     ${LIBDIR}/libslic3r/SupportMesh/ContourSupportGenerator.cpp
     ${LIBDIR}/libslic3r/SupportMesh/GussetSupportGenerator.cpp
+    ${LIBDIR}/libslic3r/SupportMesh/SupportPreviewEngine.cpp
     ${LIBDIR}/libslic3r/SupportMesh/SupportScanStrategy.cpp
     ${LIBDIR}/libslic3r/SupportMesh/PrintObjectSupportMesh.cpp
     ${LIBDIR}/libslic3r/ScanPattern/ScanGeometryUtils.cpp
@@ -332,6 +333,8 @@ target_link_libraries(slic3r PRIVATE
 # ============================================================================
 if(MARC_LIBRARY)
     set(MARC_SRC
+        ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/MarcFormatV2.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/ParamTableBuilder.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/MarcFile.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/ExportMarcSlice.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/SVG.cpp
@@ -341,6 +344,7 @@ if(MARC_LIBRARY)
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/Logger.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/ErrorState.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/DllNotifier.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/JsoncStripper.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/slmHatches.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/scanSegments.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/marcAPI_manager/MarcAPIManager.cpp
@@ -382,7 +386,7 @@ if(MARC_API)
     set(LIBDLL ${CMAKE_CURRENT_SOURCE_DIR}/marc_dll)
 
     add_library(marcapi SHARED
-        ${LIBDLL}/MarcApIInterface.cpp
+        ${LIBDLL}/MarcAPIInterface.cpp
         ${LIBDLL}/MarcAPIInterface.h
     )
 
@@ -397,6 +401,37 @@ if(MARC_API)
     if(WIN32)
         target_link_libraries(marcapi PRIVATE user32)
     endif()
+
+    add_executable(MarcV2FormatTests ${CMAKE_CURRENT_SOURCE_DIR}/Test/MarcV2FormatTests.cpp)
+    target_include_directories(MarcV2FormatTests PRIVATE ${LIBDLL} ${CMAKE_CURRENT_SOURCE_DIR}/marc_src)
+    target_link_libraries(MarcV2FormatTests PRIVATE marcapi ${CMAKE_THREAD_LIBS_INIT})
+    set_target_properties(MarcV2FormatTests PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED YES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build
+    )
+    target_compile_options(MarcV2FormatTests PRIVATE -Wall -Wextra -Wpedantic)
+    target_sources(MarcV2FormatTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/MarcFormatV2.cpp)
+
+    add_executable(MarcDllV2Tests ${CMAKE_CURRENT_SOURCE_DIR}/Test/MarcDllV2Tests.cpp)
+    target_include_directories(MarcDllV2Tests PRIVATE ${LIBDLL})
+    target_link_libraries(MarcDllV2Tests PRIVATE marcapi ${CMAKE_THREAD_LIBS_INIT})
+    set_target_properties(MarcDllV2Tests PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED YES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build
+    )
+    target_compile_options(MarcDllV2Tests PRIVATE -Wall -Wextra -Wpedantic)
+
+    add_executable(JsoncAndPerPartTests ${CMAKE_CURRENT_SOURCE_DIR}/Test/JsoncAndPerPartTests.cpp)
+    target_include_directories(JsoncAndPerPartTests PRIVATE ${LIBMARC_INCLUDES} ${Boost_INCLUDE_DIRS})
+    target_link_libraries(JsoncAndPerPartTests PRIVATE marc ${Boost_LIBRARIES} ${CMAKE_THREAD_LIBS_INIT})
+    set_target_properties(JsoncAndPerPartTests PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED YES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/Test
+    )
+    target_compile_options(JsoncAndPerPartTests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 # ============================================================================

@@ -279,6 +279,46 @@ void SupportMeshBuilder::add_wall_panel(const Pointf& p0,
     facets_.emplace_back(vid(tr, 0), vid(tr, 2), vid(tr, 3));
 }
 
+void SupportMeshBuilder::compute_fast_metrics(double& out_volume_mm3,
+                                              double& out_min_z_mm,
+                                              double& out_max_z_mm) const noexcept {
+    out_volume_mm3 = 0.0;
+    out_min_z_mm   = 0.0;
+    out_max_z_mm   = 0.0;
+    if (vertices_.empty() || facets_.empty()) {
+        return;
+    }
+
+    double min_z =  1.0e30;
+    double max_z = -1.0e30;
+    for (const Pointf3& v : vertices_) {
+        if (v.z < min_z) min_z = v.z;
+        if (v.z > max_z) max_z = v.z;
+    }
+    out_min_z_mm = min_z;
+    out_max_z_mm = max_z;
+
+    double signed_vol_6 = 0.0;
+    const size_t n_verts = vertices_.size();
+    for (const Point3& f : facets_) {
+        if (f.x < 0 || f.y < 0 || f.z < 0) continue;
+        const size_t i0 = static_cast<size_t>(f.x);
+        const size_t i1 = static_cast<size_t>(f.y);
+        const size_t i2 = static_cast<size_t>(f.z);
+        if (i0 >= n_verts || i1 >= n_verts || i2 >= n_verts) continue;
+
+        const Pointf3& v0 = vertices_[i0];
+        const Pointf3& v1 = vertices_[i1];
+        const Pointf3& v2 = vertices_[i2];
+
+        // Signed 6 * tetrahedron volume from origin: v0 . (v1 x v2)
+        signed_vol_6 += v0.x * (v1.y * v2.z - v1.z * v2.y)
+                      + v0.y * (v1.z * v2.x - v1.x * v2.z)
+                      + v0.z * (v1.x * v2.y - v1.y * v2.x);
+    }
+    out_volume_mm3 = std::fabs(signed_vol_6) / 6.0;
+}
+
 TriangleMesh SupportMeshBuilder::build_triangle_mesh(bool* out_is_manifold,
                                                      float* out_volume_mm3) const {
     if (vertices_.empty() || facets_.empty()) {

@@ -45,6 +45,23 @@ namespace Marc {
         Slic3r::Polylines polys;
         ThermalSegmentType type;
     };
+
+    enum class OrderedSegmentKind : uint8_t {
+        HatchLines     = 0,
+        OpenPolylines  = 1,
+        ClosedPolygons = 2,
+        PointExposures = 3
+    };
+
+    struct OrderedScanSegment {
+        ThermalSegmentType type          = CoreNormalHatch;
+        OrderedSegmentKind kind          = OrderedSegmentKind::HatchLines;
+        bool               is_support    = false;
+        bool               bidirectional = true;
+        Slic3r::Lines      lines;
+        Slic3r::Polylines  polylines;
+        Slic3r::Points     points;
+    };
 }
 
 namespace Slic3r {
@@ -105,6 +122,7 @@ class LayerRegion
     std::vector<SlmHatch> hatches;
 	std::vector<Marc::ScanSegmentHatch> segment_hatches_;// newly created data structure for slm hatches
     std::vector<Marc::ScanSegmentPolyline> segment_polylines_;// newly created data structure for slm plylines
+    std::vector<Marc::OrderedScanSegment> ordered_segments_; // deterministic ordered execution blocks for .marc v2
 
     // 3D mesh-based DMLS support output (populated only when support_3d_mesh_enabled)
     bool support_3d_generated = false;      ///< true when supports on this region come from the 3D mesh pipeline

@@ -11,6 +11,7 @@ class SimplePrint {
     public:
     bool arrange{true};
     bool center{true};
+    bool explicit_placement{false};
     std::function<void(int, const std::string&)> status_cb {nullptr};
     
     //bool apply_config(DynamicPrintConfig config) { return this->_print.apply_config(config); }

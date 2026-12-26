@@ -33,7 +33,15 @@ namespace Marc {
     void write_svg_layers(const std::string& outputDir);
     void readBuildStyles(const std::filesystem::path&  stylesfile_json);
     void readSlmConfig(const std::filesystem::path& configfile_json);
+    void set_slm_config(const SlmConfig& cfg) { jconfig = cfg; }
+    void set_export_context(float bedWidth, float bedDepth, const std::vector<PartEntry>& parts) {
+        bed_width_    = bedWidth;
+        bed_depth_    = bedDepth;
+        part_entries_ = parts;
+    }
     void apply_all_configs();// applies the SlmConfig to all PrintObjects and PrintRegions
+    void apply_all_configs(const std::vector<SlmConfig>& per_region_configs);
+    void clear_job_state() noexcept;
     void to_marc(const std::string& outputDir) ;
     void from_marc(const std::string& inputDir);
     void write_svg_slm_segments(const std::string& outputDir);
@@ -55,6 +63,9 @@ namespace Marc {
     std::string last_part_stl_path_;
     std::vector<BuildStyle> buildStyles;
     SlmConfig jconfig;
+    float bed_width_  = 200.0f;
+    float bed_depth_  = 200.0f;
+    std::vector<PartEntry> part_entries_;
     std::string role_color(const Slic3r::ExtrusionEntity* entity) const;
     std::string role_name(const Slic3r::ExtrusionEntity* entity) const;
     std::vector<std::pair<std::string, std::string>> current_legend_;

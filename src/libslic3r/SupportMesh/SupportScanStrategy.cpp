@@ -48,7 +48,7 @@ Lines SupportScanStrategy::generate_hatch_lines(const BoundingBox& bbox, double 
     Lines result;
     if (!bbox.defined) return result;
 
-    const coord_t spacing = scale_(cfg_.support_hatch_spacing);
+    const coord_t spacing = scale_(cfg_.effective_support_hatch_spacing());
     if (spacing <= 0) return result;
 
     const double a = angle_deg * M_PI / 180.0;

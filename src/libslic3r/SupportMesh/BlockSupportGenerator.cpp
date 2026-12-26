@@ -15,13 +15,14 @@ namespace SupportMesh {
 
 namespace {
 
-bool resolve_panel_column(const MeshBVH& bvh,
-                          const SlmConfig& cfg,
+bool resolve_panel_column(const SupportBuildContext& ctx,
                           double x, double y, double z_hint,
                           double wall_half_w,
                           AnchorTarget& out_target,
                           double& out_z_top,
                           double& out_z_bot) noexcept {
+    const MeshBVH& bvh = ctx.part_bvh;
+    const SlmConfig& cfg = ctx.config;
     SupportRayHit top_hit;
     if (!bvh.probe_surface_near_z(x, y, z_hint, 3.0, -1, top_hit)) {
         return false;
@@ -31,7 +32,7 @@ bool resolve_panel_column(const MeshBVH& bvh,
     SupportRayHit bot_hit;
     out_target = AnchorTarget::BuildPlate;
     out_z_bot = 0.0;
-    if (bvh.raycast_down(x, y, out_z_top, bot_hit, top_hit.facet_idx, 2.0e-3)) {
+    if (ctx.raycast_down_all(x, y, out_z_top, bot_hit, top_hit.facet_idx, 2.0e-3)) {
         if (cfg.support_buildplate_only) return false;
         out_target = AnchorTarget::PartUpskin;
         out_z_bot = std::max(0.0, static_cast<double>(bot_hit.z));
@@ -45,7 +46,7 @@ bool resolve_panel_column(const MeshBVH& bvh,
     const double zhi = out_z_top - guard;
     if (zhi > zlo + 0.05) {
         const double req = wall_half_w + 0.65 * cfg.support_xy_clearance;
-        if (bvh.min_lateral_distance_sq(x, y, zlo, zhi, req) < req * req) {
+        if (ctx.min_lateral_distance_sq_all(x, y, zlo, zhi, req) < req * req) {
             return false;
         }
     }
@@ -61,7 +62,6 @@ SupportMeshStats BlockSupportGenerator::generate(const SupportBuildContext& ctx,
     stats.total_sites = detection.anchor_sites.size();
 
     const SlmConfig& cfg = ctx.config;
-    const MeshBVH& bvh = ctx.part_bvh;
     const stl_file& stl = ctx.elevated_part_mesh.stl;
 
     const double wall_thick  = std::max(0.32, 3.5 * cfg.beam_diameter);
@@ -79,6 +79,7 @@ SupportMeshStats BlockSupportGenerator::generate(const SupportBuildContext& ctx,
     std::unordered_set<int> gridded_patches;
 
     for (const OverhangPatch& patch : detection.patches) {
+        if (ctx.is_cancelled()) return stats;
         if (patch.area_xy < std::max(cfg.support_min_island_area, 1.2) ||
             patch.facet_indices.empty() || stl.facet_start == nullptr) {
             continue;
@@ -129,6 +130,7 @@ SupportMeshStats BlockSupportGenerator::generate(const SupportBuildContext& ctx,
         size_t patch_panels = 0;
 
         for (const Line& ln : clipped) {
+            if (ctx.is_cancelled()) return stats;
             const double x0 = unscale(ln.a.x), y0 = unscale(ln.a.y);
             const double x1 = unscale(ln.b.x), y1 = unscale(ln.b.y);
             const double total_len = std::hypot(x1 - x0, y1 - y0);
@@ -146,8 +148,8 @@ SupportMeshStats BlockSupportGenerator::generate(const SupportBuildContext& ctx,
 
                 AnchorTarget ta, tb;
                 double zta = 0.0, zba = 0.0, ztb = 0.0, zbb = 0.0;
-                if (!resolve_panel_column(bvh, cfg, pa.x, pa.y, z_patch_avg, 0.5 * wall_thick, ta, zta, zba)) continue;
-                if (!resolve_panel_column(bvh, cfg, pb.x, pb.y, zta, 0.5 * wall_thick, tb, ztb, zbb)) continue;
+                if (!resolve_panel_column(ctx, pa.x, pa.y, z_patch_avg, 0.5 * wall_thick, ta, zta, zba)) continue;
+                if (!resolve_panel_column(ctx, pb.x, pb.y, zta, 0.5 * wall_thick, tb, ztb, zbb)) continue;
                 if (ta != tb || std::fabs(zba - zbb) > 1.5) continue;
 
                 const double bot_pen = (ta == AnchorTarget::PartUpskin) ? pen_z : 0.0;

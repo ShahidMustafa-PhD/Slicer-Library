@@ -82,9 +82,13 @@ struct ScanStrategyConfig {
         }
 
         sc.beam_diameter_mm         = std::max(0.02, cfg.beam_diameter);
-        sc.hatch_spacing_mm         = (zone == ThermalZone::Support)
-                                      ? std::max(0.03, cfg.support_hatch_spacing)
-                                      : std::max(0.02, cfg.hatch_spacing);
+        if (zone == ThermalZone::Support) {
+            sc.hatch_spacing_mm = std::max(0.03, cfg.effective_support_hatch_spacing());
+        } else if (zone == ThermalZone::Downskin) {
+            sc.hatch_spacing_mm = std::max(0.02, cfg.effective_overhang_hatch_spacing());
+        } else {
+            sc.hatch_spacing_mm = std::max(0.02, cfg.effective_core_hatch_spacing());
+        }
         sc.base_angle_deg           = (zone == ThermalZone::Support)
                                       ? cfg.support_hatch_angle
                                       : cfg.hatch_angle;

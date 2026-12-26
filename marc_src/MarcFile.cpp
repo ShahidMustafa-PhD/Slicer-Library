@@ -1,5 +1,16 @@
 #include "MarcFile.hpp"
-#include <filesystem> // Required for std::filesystem
+#include "DllNotifier.hpp"
+#include "Logger.hpp"
+
+#include <nlohmann/json.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 
@@ -36,7 +47,6 @@ std::pair<std::string, std::string> geometry_type_label_and_color(GeometryType t
         case GeometryType::Thermal_HollowShell1ContourHatchOverhang: return {"Shell 1 Contour Overhang Hatch", "indigo"};
         case GeometryType::Thermal_HollowShell2ContourHatchOverhang: return {"Shell 2 Contour Overhang Hatch", "violet"};
 
-        // Legacy fallback types
         case GeometryType::CoreHatch:        return {"Core Normal Hatch", "green"};
         case GeometryType::OverhangHatch:    return {"Core Overhang Hatch", "orange"};
         case GeometryType::Perimeter:        return {"Core Contour (Volume)", "black"};
@@ -59,170 +69,350 @@ void record_unique_legend(std::vector<std::pair<std::string, std::string>>& lege
     legend.emplace_back(label, color);
 }
 
+void emit_non_blocking_warning(const std::string& msg) noexcept {
+    try {
+        Logger::instance().log("[WARNING] MARC v2 Export - " + msg);
+        AlertCallback cb = DllNotifier::alert_callback();
+        if (cb != nullptr) {
+            cb(static_cast<int>(AlertSeverity::Warning), "MARC Slicer - Parameter Warning", msg.c_str());
+        }
+    } catch (...) {
+    }
+}
+
 } // namespace
 
-// Write binary .marc file
-bool MarcFile::writeToFile(const std::string& filename) 
-{
-    std::ofstream out(filename, std::ios::binary);    // Open file in binary mode
-    if (!out.is_open()) {
-        std::cerr << "Error opening file for writing." << std::endl;
-        return false;                 // Return false if cannot open
+void MarcFile::initialize() {
+    header = MarcHeaderV2{};
+    parts.clear();
+    paramTable.clear();
+    indexTable.clear();
+    layers.clear();
+    jobMetaJson.clear();
+    lastGeneratedSvgDir.clear();
+}
+
+bool MarcFile::exportV2FromPrint(const std::string& filename,
+                                 const Slic3r::Print& print,
+                                 const Slic3r::SlmConfig& globalConfig,
+                                 const std::vector<PartEntry>& buildPlateParts,
+                                 float bedWidth,
+                                 float bedDepth) {
+    initialize();
+
+    if (print.objects.empty() || print.objects[0] == nullptr) {
+        throw std::runtime_error("No sliced PrintObject available for .marc v2 export.");
+    }
+    const Slic3r::PrintObject* printObject = print.objects[0];
+
+    // 1. Assemble PartEntry table (from MarcAPI metadata, or synthesize from PrintRegions)
+    std::vector<PartEntry> resolved_parts = buildPlateParts;
+    if (resolved_parts.empty()) {
+        resolved_parts.reserve(print.regions.size());
+        for (std::size_t ri = 0; ri < print.regions.size(); ++ri) {
+            const Slic3r::PrintRegion* reg = print.regions[ri];
+            if (!reg) continue;
+            PartEntry pe{};
+            pe.partId = (reg->part_id > 0) ? static_cast<uint32_t>(reg->part_id) : static_cast<uint32_t>(ri + 1);
+            std::strncpy(pe.partName, reg->part_name.c_str(), sizeof(pe.partName) - 1);
+            const std::string base = reg->source_file.empty()
+                ? reg->part_name
+                : fs::path(reg->source_file).filename().string();
+            std::strncpy(pe.sourceFile, base.c_str(), sizeof(pe.sourceFile) - 1);
+            pe.scale = 1.0;
+            resolved_parts.push_back(pe);
+        }
     }
 
-    // Set total number of layers in the header
-    header.totalLayers = static_cast<uint32_t>(m_layers.size()); 
-    std::cout << "PrintObject has " << m_layers.size() << " layers" << std::endl;
-    std::cout << "MarcFile has " << m_layers.size() << " layers" << std::endl;
-    
-    // Write header first (indexTableOffset is initially zero)
-    out.write(reinterpret_cast<const char*>(&header), sizeof(header)); 
-    std::cout << "Header written, indexTableOffset: " << header.indexTableOffset << std::endl;
+    // 2. Map region_id -> partId and collect per-part SlmConfigs
+    const std::size_t num_regions = print.regions.size();
+    std::vector<uint32_t> region_part_ids(num_regions, 0u);
+    std::unordered_map<uint32_t, Slic3r::SlmConfig> part_configs;
 
-    indexTable.clear(); // Clear previous index table
-    // Iterate over layers and write layer data to file
-    for (const auto& layer : m_layers) 
-    {
-        indexTable.push_back(static_cast<uint64_t>(out.tellp()));  // Save offset of this layer
-       // std::cout << "Layer " << layer.layerNumber << " offset: " << out.tellp() << std::endl;
+    for (std::size_t ri = 0; ri < num_regions; ++ri) {
+        const Slic3r::PrintRegion* reg = print.regions[ri];
+        uint32_t pid = static_cast<uint32_t>(ri + 1);
+        if (reg && reg->part_id > 0) {
+            pid = static_cast<uint32_t>(reg->part_id);
+        } else if (ri < resolved_parts.size() && resolved_parts[ri].partId > 0) {
+            pid = resolved_parts[ri].partId;
+        }
+        region_part_ids[ri] = pid;
+        if (reg) {
+            part_configs[pid] = reg->jconfig;
+        }
+    }
 
-        // Write layer number and height
-        out.write(reinterpret_cast<const char*>(&layer.layerNumber), sizeof(layer.layerNumber));
-        out.write(reinterpret_cast<const char*>(&layer.layerHeight), sizeof(layer.layerHeight));
+    // 3. Configure and pre-validate ParamTableBuilder against machine safety limits
+    ParamTableBuilder param_builder;
+    param_builder.configure(globalConfig, part_configs);
+    std::string validation_err;
+    std::vector<std::string> validation_warnings;
+    if (!param_builder.validateAll(validation_err, validation_warnings)) {
+        throw std::runtime_error("Laser parameter safety validation failed: " + validation_err);
+    }
+    for (const std::string& w : validation_warnings) {
+        emit_non_blocking_warning(w);
+    }
 
-        // Write hatches
-        uint32_t hatchCount = static_cast<uint32_t>(layer.hatches.size());
-        out.write(reinterpret_cast<const char*>(&hatchCount), sizeof(hatchCount));
-        for (const auto& hatch : layer.hatches) {
-            out.write(reinterpret_cast<const char*>(&hatch.tag), sizeof(hatch.tag));
-            for (const auto& line : hatch.lines) {
-                writePoint(out, line.a);
-                writePoint(out, line.b);
+    // 4. Determine inter-part build-plate execution order (downstream-to-upstream along gas flow)
+    std::vector<std::size_t> region_order(num_regions);
+    for (std::size_t ri = 0; ri < num_regions; ++ri) region_order[ri] = ri;
+
+    if (num_regions > 1) {
+        const double gas_rad = globalConfig.scan_gas_flow_angle * (M_PI / 180.0);
+        const double gx = std::cos(gas_rad);
+        const double gy = std::sin(gas_rad);
+
+        std::unordered_map<uint32_t, double> part_proj;
+        for (const PartEntry& pe : resolved_parts) {
+            part_proj[pe.partId] = pe.xpos * gx + pe.ypos * gy;
+        }
+        // Scan highest projection (most downstream) first so plume blows away from unmelted upstream parts
+        std::stable_sort(region_order.begin(), region_order.end(),
+                         [&](std::size_t a, std::size_t b) {
+                             return part_proj[region_part_ids[a]] > part_proj[region_part_ids[b]];
+                         });
+    }
+
+    // 5. Prepare initial MarcHeaderV2 and open streaming MarcV2Writer
+    MarcHeaderV2 init_hdr{};
+    init_hdr.flags               = MARC_HDR_FLAG_CRC32_ENABLED | MARC_HDR_FLAG_PER_PART_SUPPORTS;
+    init_hdr.timestamp           = static_cast<uint64_t>(std::time(nullptr));
+    init_hdr.layerThickness      = static_cast<float>(globalConfig.layer_thickness);
+    init_hdr.firstLayerThickness = static_cast<float>(globalConfig.first_layer_thickness);
+    init_hdr.bedWidth            = bedWidth;
+    init_hdr.bedDepth            = bedDepth;
+    init_hdr.gasFlowAngleDeg     = static_cast<float>(globalConfig.scan_gas_flow_angle);
+
+    std::strncpy(init_hdr.printerId, globalConfig.printer_id.c_str(), sizeof(init_hdr.printerId) - 1);
+    std::strncpy(init_hdr.materialId, globalConfig.material_id.c_str(), sizeof(init_hdr.materialId) - 1);
+    std::strncpy(init_hdr.slicerVersion, "MarcSLM 2.1.0", sizeof(init_hdr.slicerVersion) - 1);
+
+    MarcV2Writer writer;
+    if (!writer.open(filename, init_hdr)) {
+        throw std::runtime_error(writer.lastError());
+    }
+
+    Marc::Point origin;
+    origin.x = -static_cast<float>(Slic3r::unscale(printObject->_copies_shift.x));
+    origin.y = -static_cast<float>(Slic3r::unscale(printObject->_copies_shift.y));
+    ExportMarcSlice converter(origin);
+
+    std::unordered_map<uint32_t, bool> part_has_supports;
+
+    // 6. Stream every sliced layer in physical execution order
+    uint32_t sequential_layer_idx = 0;
+    for (const Slic3r::Layer* layer : printObject->layers) {
+        if (!layer) continue;
+
+        LayerV2 layer_v2{};
+        layer_v2.header.layerNumber     = sequential_layer_idx++;
+        layer_v2.header.zHeight         = static_cast<float>(layer->print_z);
+        layer_v2.header.layerThickness  = static_cast<float>(layer->height);
+        layer_v2.header.minLayerTimeSec = static_cast<float>(std::max(0.0, globalConfig.min_layer_time_sec));
+
+        for (std::size_t ri : region_order) {
+            if (ri >= layer->regions.size()) continue;
+            const Slic3r::LayerRegion* lreg = layer->regions[ri];
+            if (!lreg) continue;
+
+            const uint32_t part_id = region_part_ids[ri];
+
+            for (const Marc::OrderedScanSegment& oseg : lreg->ordered_segments_) {
+                const GeometryType gtype = thermal_to_geometry_type(oseg.type);
+                if (oseg.is_support) {
+                    part_has_supports[part_id] = true;
+                }
+
+                switch (oseg.kind) {
+                    case OrderedSegmentKind::HatchLines: {
+                        if (oseg.lines.empty()) break;
+                        ScanBlock blk;
+                        converter.convrt(oseg.lines, blk.lines);
+                        if (blk.lines.empty()) break;
+
+                        blk.header.partId       = part_id;
+                        blk.header.paramSetId   = param_builder.resolveParamSetId(part_id, gtype);
+                        blk.header.geometryType = static_cast<uint32_t>(gtype);
+                        blk.header.category     = static_cast<uint32_t>(GeometryCategory::Hatch);
+                        blk.header.flags        = (oseg.is_support ? MARC_BLOCK_FLAG_IS_SUPPORT : 0u) |
+                                                  (oseg.bidirectional ? MARC_BLOCK_FLAG_BIDIRECTIONAL : 0u);
+                        layer_v2.blocks.push_back(std::move(blk));
+                        break;
+                    }
+
+                    case OrderedSegmentKind::OpenPolylines:
+                    case OrderedSegmentKind::ClosedPolygons: {
+                        const bool is_closed = (oseg.kind == OrderedSegmentKind::ClosedPolygons);
+                        const GeometryCategory cat = is_closed
+                            ? GeometryCategory::Polygon
+                            : GeometryCategory::Polyline;
+                        for (const Slic3r::Polyline& pl : oseg.polylines) {
+                            if (pl.points.empty()) continue;
+                            Marc::Polyline tmp(gtype);
+                            converter.convrt(pl, tmp);
+                            if (tmp.points.empty()) continue;
+
+                            ScanBlock blk;
+                            blk.points              = std::move(tmp.points);
+                            blk.header.partId       = part_id;
+                            blk.header.paramSetId   = param_builder.resolveParamSetId(part_id, gtype);
+                            blk.header.geometryType = static_cast<uint32_t>(gtype);
+                            blk.header.category     = static_cast<uint32_t>(cat);
+                            blk.header.flags        = (oseg.is_support ? MARC_BLOCK_FLAG_IS_SUPPORT : 0u) |
+                                                      (is_closed ? MARC_BLOCK_FLAG_CLOSED_LOOP : 0u);
+                            layer_v2.blocks.push_back(std::move(blk));
+                        }
+                        break;
+                    }
+
+                    case OrderedSegmentKind::PointExposures: {
+                        if (oseg.points.empty()) break;
+                        ScanBlock blk;
+                        converter.convrt(oseg.points, blk.points);
+                        if (blk.points.empty()) break;
+
+                        blk.header.partId       = part_id;
+                        blk.header.paramSetId   = param_builder.resolveParamSetId(part_id, gtype);
+                        blk.header.geometryType = static_cast<uint32_t>(gtype);
+                        blk.header.category     = static_cast<uint32_t>(GeometryCategory::Point);
+                        blk.header.flags        = oseg.is_support ? MARC_BLOCK_FLAG_IS_SUPPORT : 0u;
+                        layer_v2.blocks.push_back(std::move(blk));
+                        break;
+                    }
+                }
             }
         }
 
-        // Write polylines
-        uint32_t polylineCount = static_cast<uint32_t>(layer.polylines.size());
-        out.write(reinterpret_cast<const char*>(&polylineCount), sizeof(polylineCount));
-        for (const auto& polyline : layer.polylines) {
-            out.write(reinterpret_cast<const char*>(&polyline.tag), sizeof(polyline.tag));
-            for (const auto& pt : polyline.points) writePoint(out, pt);
-        }
-
-        // Write polygons
-        uint32_t polygonCount = static_cast<uint32_t>(layer.polygons.size());
-        out.write(reinterpret_cast<const char*>(&polygonCount), sizeof(polygonCount));
-        for (const auto& polygon : layer.polygons) {
-            out.write(reinterpret_cast<const char*>(&polygon.tag), sizeof(polygon.tag));
-            for (const auto& pt : polygon.points) writePoint(out, pt);
+        if (!writer.writeLayer(layer_v2)) {
+            throw std::runtime_error(writer.lastError());
         }
     }
 
-    // Write index table after layer data
-    header.indexTableOffset = static_cast<uint64_t>(out.tellp());
-    //std::cout << "Index Table Offset: " << header.indexTableOffset << std::endl;
-
-    for (auto offset : indexTable) {
-        out.write(reinterpret_cast<const char*>(&offset), sizeof(offset));
+    for (PartEntry& pe : resolved_parts) {
+        if (part_has_supports[pe.partId]) {
+            pe.flags |= MARC_PART_FLAG_HAS_SUPPORTS;
+        }
     }
 
-    // Rewrite updated header with correct index offset
-    out.seekp(0); // Seek back to the beginning to update the header
-    out.write(reinterpret_cast<const char*>(&header), sizeof(header));
+    // 7. Build embedded UTF-8 Job Metadata & Digital-Thread Manifest JSON
+    nlohmann::json meta;
+    meta["format"]                     = "MARC_V2";
+    meta["slicer_version"]             = "MarcSLM 2.1.0";
+    meta["printer_id"]                 = globalConfig.printer_id;
+    meta["material_id"]                = globalConfig.material_id;
+    meta["global_layer_thickness_mm"]  = globalConfig.layer_thickness;
+    meta["first_layer_thickness_mm"]   = globalConfig.first_layer_thickness;
+    meta["bed_width_mm"]               = bedWidth;
+    meta["bed_depth_mm"]               = bedDepth;
+    meta["gas_flow_angle_deg"]         = globalConfig.scan_gas_flow_angle;
+    meta["total_layers"]               = sequential_layer_idx;
 
-    out.close();
+    nlohmann::json jparts = nlohmann::json::array();
+    for (const PartEntry& pe : resolved_parts) {
+        jparts.push_back({
+            {"part_id", pe.partId},
+            {"part_name", std::string(pe.partName)},
+            {"source_file", std::string(pe.sourceFile)},
+            {"xpos_mm", pe.xpos},
+            {"ypos_mm", pe.ypos},
+            {"zpos_mm", pe.zpos},
+            {"has_custom_config", (pe.flags & MARC_PART_FLAG_HAS_CUSTOM_CONFIG) != 0u},
+            {"has_supports", (pe.flags & MARC_PART_FLAG_HAS_SUPPORTS) != 0u}
+        });
+    }
+    meta["parts"] = std::move(jparts);
+
+    nlohmann::json jparams = nlohmann::json::array();
+    for (const LaserParamRecord& rec : param_builder.records()) {
+        jparams.push_back({
+            {"param_set_id", rec.paramSetId},
+            {"part_id", rec.partId},
+            {"style_id", rec.legacyStyleId},
+            {"thermal_segment", rec.thermalSegment},
+            {"name", std::string(rec.name)},
+            {"laser_mode", rec.laserMode},
+            {"laser_power_w", rec.laserPower},
+            {"laser_speed_mm_s", rec.laserSpeed},
+            {"hatch_spacing_mm", rec.hatchSpacing},
+            {"layer_thickness_mm", rec.layerThickness},
+            {"ved_j_mm3", rec.volumetricEnergyDensity},
+            {"led_j_mm", rec.linearEnergyDensity},
+            {"jump_delay_us", rec.jumpDelay},
+            {"mark_delay_us", rec.markDelay},
+            {"polygon_delay_us", rec.polygonDelay}
+        });
+    }
+    meta["laser_param_sets"] = std::move(jparams);
+
+    const std::string meta_str = meta.dump(2);
+
+    if (!writer.finalize(std::move(resolved_parts), param_builder.records(), meta_str)) {
+        throw std::runtime_error(writer.lastError());
+    }
+
+    this->header      = writer.finalizedHeader();
+    this->paramTable  = param_builder.records();
+    this->jobMetaJson = meta_str;
     return true;
 }
 
-// Read binary .marc file
-bool MarcFile::readFromFile(const std::string& filename) 
-{
-    std::ifstream in(filename, std::ios::binary);    // Open file for reading
-    if (!in.is_open()) {
-        std::cerr << "Error opening file for reading." << std::endl;
-        return false;                 // Return false if open failed
+bool MarcFile::writeToFile(const std::string& filename) {
+    MarcV2Writer writer;
+    if (!writer.open(filename, this->header)) {
+        std::cerr << writer.lastError() << std::endl;
+        return false;
     }
+    for (const LayerV2& l : this->layers) {
+        if (!writer.writeLayer(l)) {
+            std::cerr << writer.lastError() << std::endl;
+            return false;
+        }
+    }
+    if (!writer.finalize(this->parts, this->paramTable, this->jobMetaJson)) {
+        std::cerr << writer.lastError() << std::endl;
+        return false;
+    }
+    this->header = writer.finalizedHeader();
+    return true;
+}
 
-    // Read header first
-    in.read(reinterpret_cast<char*>(&header), sizeof(header));  
-    if (strncmp(header.magic, "MARC", 4) != 0) {
-        std::cerr << "Invalid file format (wrong magic number)." << std::endl;
+bool MarcFile::readFromFile(const std::string& filename, bool generateSvgs) {
+    initialize();
+
+    MarcV2Reader reader;
+    if (!reader.open(filename, /*verifyFullFileCrc=*/true)) {
+        std::cerr << "MarcV2Reader::open failed: " << reader.lastError() << std::endl;
         return false;
     }
 
-    std::cout << "Header read, indexTableOffset: " << header.indexTableOffset << std::endl;
+    this->header      = reader.header();
+    this->parts       = reader.parts();
+    this->paramTable  = reader.paramTable();
+    this->indexTable  = reader.layerIndex();
+    this->jobMetaJson = reader.jobMetaJson();
 
-    // Read index table
-    in.seekg(header.indexTableOffset);
-    indexTable.resize(header.totalLayers);
-    for (uint32_t i = 0; i < header.totalLayers; ++i) {
-        in.read(reinterpret_cast<char*>(&indexTable[i]), sizeof(uint64_t));
-        //std::cout << "Layer " << i + 1 << " indexTable offset: " << indexTable[i] << std::endl;
+    this->layers.resize(this->header.totalLayers);
+    for (uint32_t i = 0; i < this->header.totalLayers; ++i) {
+        if (!reader.readLayer(i, this->layers[i])) {
+            std::cerr << "MarcV2Reader::readLayer(" << i << ") failed: " << reader.lastError() << std::endl;
+            return false;
+        }
     }
 
-    // Read each layer
-    m_layers.resize(header.totalLayers);
-    for (uint32_t i = 0; i < header.totalLayers; ++i) {
-        in.seekg(indexTable[i]);  // Seek to the layer offset
-        Layer& layer = m_layers[i];
-        in.read(reinterpret_cast<char*>(&layer.layerNumber), sizeof(layer.layerNumber));
-        in.read(reinterpret_cast<char*>(&layer.layerHeight), sizeof(layer.layerHeight));
-       // std::cout << "Test1_Layer " << layer.layerNumber  << std::endl;
-        // Read hatches
-        uint32_t hatchCount;
-        in.read(reinterpret_cast<char*>(&hatchCount), sizeof(hatchCount));
-        layer.hatches.resize(hatchCount);
-        for (auto& hatch : layer.hatches) {
-            in.read(reinterpret_cast<char*>(&hatch.tag), sizeof(hatch.tag));
-            uint32_t lineCount = hatch.tag.pointCount / 2;
-            hatch.lines.resize(lineCount);
-            for (auto& line : hatch.lines) {
-                readPoint(in, line.a);
-                readPoint(in, line.b);
-            }
-        }
-       // std::cout << "Test2 "  << std::endl;
-        // Read polylines
-        uint32_t polylineCount;
-        in.read(reinterpret_cast<char*>(&polylineCount), sizeof(polylineCount));
-        
-       // std::cout << "polylinecount  "  << polylineCount<<std::endl;
-        
-        layer.polylines.resize(polylineCount);
-        for (auto& polyline : layer.polylines) {
-            in.read(reinterpret_cast<char*>(&polyline.tag), sizeof(polyline.tag));
-        
-            
-            
-            polyline.points.resize(polyline.tag.pointCount);
-            for (auto& pt : polyline.points) readPoint(in, pt);
-        }
-       // std::cout << "Test3 "  << std::endl;
-        // Read polygons
-        uint32_t polygonCount;
-        in.read(reinterpret_cast<char*>(&polygonCount), sizeof(polygonCount));
-        layer.polygons.resize(polygonCount);
-        for (auto& polygon : layer.polygons) {
-            //std::cout << "Test4 "  << std::endl;
-            in.read(reinterpret_cast<char*>(&polygon.tag), sizeof(polygon.tag));
-            polygon.points.resize(polygon.tag.pointCount);
-            for (auto& pt : polygon.points) readPoint(in, pt);
-        }
-        //std::cout << "Test5 "  << std::endl;
+    reader.close();
+
+    if (generateSvgs) {
+        this->generateSvg(filename);
     }
-
-    in.close();
-
-    //----Write SVG for each layer. This is the output
-     this->generateSvg(filename);// Generate SVG files from the MARC file
     return true;
 }
-int MarcFile::generateSvg( std::string filename)
- {
+
+int MarcFile::generateSvg(const std::string& filename) {
     fs::path marcPath(filename);
     std::error_code ec;
 
-    // Resolve the OutPut folder dynamically from the .marc slice file location (no hardcoded paths)
     fs::path outputRootDir = marcPath.parent_path();
     if (outputRootDir.empty()) {
         outputRootDir = fs::current_path(ec) / "OutPut";
@@ -230,7 +420,6 @@ int MarcFile::generateSvg( std::string filename)
     }
     fs::create_directories(outputRootDir, ec);
 
-    // Derive [model name] from "[model name]_Slice.marc"
     std::string stem = marcPath.stem().string();
     const std::string sliceSuffix = "_Slice";
     if (stem.size() > sliceSuffix.size() &&
@@ -241,8 +430,6 @@ int MarcFile::generateSvg( std::string filename)
         stem = "Model";
     }
 
-    // Build unique SVG folder name inside OutPut:
-    // [model name]_SvgLayers_Slm, or [model name]_SvgLayers_Slm_2, _3, ... if already present
     const std::string baseFolderName = stem + "_SvgLayers_Slm";
     fs::path svgDirPath = outputRootDir / baseFolderName;
     int folderIndex = 2;
@@ -255,540 +442,72 @@ int MarcFile::generateSvg( std::string filename)
 
     this->lastGeneratedSvgDir = svgDirPath.string();
     generateSVGForMarcFile(this->lastGeneratedSvgDir);
-
     return 0;
 }
 
-// Function to iterate through the layers and generate SVG for each layer
-void MarcFile::generateSVGForMarcFile(const std::string& outputDir) 
-{
+void MarcFile::generateSVGForMarcFile(const std::string& outputDir) {
     std::error_code ec;
-    fs::create_directories(outputDir, ec);  // Ensure output directory exists
+    fs::create_directories(outputDir, ec);
 
-    for (const auto& layer : m_layers) {
-        std::string outputPath = (fs::path(outputDir) / ("Layer" + std::to_string(layer.layerNumber) + ".svg")).string();
+    for (const LayerV2& layer : this->layers) {
+        std::string outputPath = (fs::path(outputDir) / ("Layer" + std::to_string(layer.header.layerNumber) + ".svg")).string();
         generateSVGForLayer(layer, outputPath);
     }
 }
 
-
-
-std::string escapeXML(const std::string& text) {
-    std::ostringstream out;
-    for (char c : text) {
-        switch (c) {
-            case '&': out << "&amp;"; break;
-            case '<': out << "&lt;"; break;
-            case '>': out << "&gt;"; break;
-            case '"': out << "&quot;"; break;
-            case '\'': out << "&apos;"; break;
-            default: out << c; break;
-        }
-    }
-    return out.str();
-}
-
-void MarcFile::generateSVGForLayer(const Layer& layer, const std::string& outputPath) {
-    // Create a new marcToSVG object
+void MarcFile::generateSVGForLayer(const LayerV2& layer, const std::string& outputPath) {
     Marc::marcToSVG svgGenerator(outputPath.c_str());
-
-    // Draw build plate circle (centered at (0, 0)), center dot, and 5 cm scaled X/Y axes
     svgGenerator.draw_build_plate(80.0f);
 
     std::vector<std::pair<std::string, std::string>> legend_items;
 
-    // Draw thermal segment hatches (same colors, stroke widths, and legend labels as SvgLayers_slm)
-    for (const auto& hatch : layer.hatches) {
-        if (hatch.lines.empty()) continue;
-        const auto [label, color] = geometry_type_label_and_color(hatch.tag.type, GeometryCategory::Hatch);
-        record_unique_legend(legend_items, label, color);
-        svgGenerator.draw(hatch.lines, color, 0.025f);
+    for (const ScanBlock& blk : layer.blocks) {
+        const GeometryType gtype    = blk.type();
+        const GeometryCategory cat  = blk.category();
+        const auto [label, color]   = geometry_type_label_and_color(gtype, cat);
+
+        switch (cat) {
+            case GeometryCategory::Hatch: {
+                if (blk.lines.empty()) break;
+                record_unique_legend(legend_items, label, color);
+                svgGenerator.draw(blk.lines, color, 0.025f);
+                break;
+            }
+            case GeometryCategory::Polyline: {
+                if (blk.points.empty()) break;
+                record_unique_legend(legend_items, label, color);
+                Marc::Polyline pl(gtype);
+                pl.points = blk.points;
+                svgGenerator.draw(pl, color, 0.02f);
+                break;
+            }
+            case GeometryCategory::Polygon: {
+                if (blk.points.empty()) break;
+                record_unique_legend(legend_items, label, color);
+                Marc::Polygon pg(gtype);
+                pg.points = blk.points;
+                svgGenerator.draw(pg, color, 0.02f);
+                break;
+            }
+            case GeometryCategory::Point: {
+                if (blk.points.empty()) break;
+                record_unique_legend(legend_items, label, color);
+                svgGenerator.draw(blk.points, color, 0.08f);
+                break;
+            }
+            case GeometryCategory::Circle: {
+                if (blk.circles.empty()) break;
+                record_unique_legend(legend_items, label, color);
+                for (const CirclePrim& c : blk.circles) {
+                    svgGenerator.draw(c.center, color, std::max(0.08f, c.radius));
+                }
+                break;
+            }
+        }
     }
 
-    // Draw thermal segment polylines (contours, overhang contours, thin fills, external support outlines)
-    for (const auto& polyline : layer.polylines) {
-        if (polyline.points.empty()) continue;
-        const auto [label, color] = geometry_type_label_and_color(polyline.tag.type, GeometryCategory::Polyline);
-        record_unique_legend(legend_items, label, color);
-        svgGenerator.draw(polyline, color, 0.02f);
-    }
-
-    // Draw any closed polygons if present in the .marc layer
-    for (const auto& polygon : layer.polygons) {
-        if (polygon.points.empty()) continue;
-        const auto [label, color] = geometry_type_label_and_color(polygon.tag.type, GeometryCategory::Polygon);
-        record_unique_legend(legend_items, label, color);
-        svgGenerator.draw(polygon, color, 0.02f);
-    }
-
-    // Draw top-right color legend
     svgGenerator.draw_legend_box(legend_items);
-
-    // Close the SVG file
     svgGenerator.Close();
 }
 
-void Marc::MarcFile::initialize() {
-    // Clear all internal data structures to prepare for a new export session
-    m_layers.clear();
-    
-    // Initialize the header with default values
-    MarcHeader newHeader;
-    
-    // Set the magic number (already set in the struct initialization)
-    // newHeader.magic is already set to {'M','A','R','C'}
-    
-    // Set version (already set to 1 in the struct)
-    // newHeader.version = 1;
-    
-    // Reset layer count (already set to 0 in the struct)
-    // newHeader.totalLayers = 0;
-    
-    // Reset index table offset (already set to 0 in the struct)
-    // newHeader.indexTableOffset = 0;
-    
-    // Update timestamp to current time (already set in the struct initialization)
-    // newHeader.timestamp = std::time(nullptr);
-    
-    // Clear printer ID (already zeroed in the struct initialization)
-    // memset(newHeader.printerId, 0, sizeof(newHeader.printerId));
-    
-    // Clear reserved space (already zeroed in the struct initialization)
-    // memset(newHeader.reserved, 0, sizeof(newHeader.reserved));
-    
-    // Store the initialized header
-    this->header = newHeader;
-    
-   // std::cout << "MARC file initialized with timestamp: " 
-              //<< this->header.timestamp << std::endl;
-}
-
-/**
- * @brief Extracts all layer geometry data from a PrintObject and populates m_layers.
- * 
- * This method processes all layers and regions within a PrintObject, extracting:
- * - Hatches (scan segments with lines)
- * - Perimeters (extrusion loops)
- * - Thin fills (infill extrusion paths)
- * - Support surfaces (polygons for support structures)
- * - Other extrusion entities (bridges, solid infills, etc.)
- * 
- * Data is converted to Marc format (points, lines, polylines, polygons) and
- * stored in m_layers for binary file serialization.
- * 
- * @param printObject Pointer to Slic3r::PrintObject containing layer data
- */
-void Marc::MarcFile::addLayers(const Slic3r::PrintObject* printObject) {
-    if (!printObject) {
-        std::cerr << "Error: Attempted to add layers from null PrintObject" << std::endl;
-        return;
-    }
-
-    // Create geometry converter for transforming Slic3r types to Marc types (in mm, centered via _copies_shift)
-    Marc::Point origin;
-    origin.x = -static_cast<float>(Slic3r::unscale(printObject->_copies_shift.x));
-    origin.y = -static_cast<float>(Slic3r::unscale(printObject->_copies_shift.y));
-    auto converter = std::make_unique<Marc::ExportMarcSlice>(origin);
-
-    // Reserve space for all layers to improve performance
-    this->m_layers.reserve(printObject->layers.size());
-
-    // Process each layer in the print object
-    for (const Slic3r::Layer* layer : printObject->layers) {
-        if (!layer) continue;
-
-        // Create a new Marc::Layer for this layer
-        Marc::Layer marcLayer;
-        
-        // Set basic layer properties
-        marcLayer.layerHeight = layer->print_z;          // Top surface Z position
-        marcLayer.layerThickness = layer->height;       // Layer thickness
-        marcLayer.layerNumber = layer->id();             // Unique layer ID
-
-        // Process all regions and their geometry
-        processLayerRegions(layer, marcLayer, converter);
-
-        // Add the completed layer to collection
-        m_layers.push_back(marcLayer);
-    }
-
-    // Process support layers if they exist
-    for (const Slic3r::Layer* support_layer : printObject->support_layers) {
-        if (!support_layer) continue;
-
-        Marc::Layer marcLayer;
-        marcLayer.layerHeight = support_layer->print_z;
-        marcLayer.layerThickness = support_layer->height;
-        marcLayer.layerNumber = support_layer->id() + 10000;  // Offset ID for support layers
-
-        processLayerRegions(support_layer, marcLayer, converter);
-        m_layers.push_back(marcLayer);
-    }
-
-    std::cout << "Successfully added " << m_layers.size() << " layers (normal + support)" << std::endl;
-}
-
-/**
- * @brief Processes all regions within a layer and extracts their geometry.
- * 
- * @param layer The Slic3r layer to process
- * @param marcLayer Output Marc layer to populate
- * @param converter Geometry converter for Slic3r to Marc type conversion
- */
-void Marc::MarcFile::processLayerRegions(const Slic3r::Layer* layer, Layer& marcLayer,
-                                          std::unique_ptr<ExportMarcSlice>& converter) {
-    if (!layer) return;
-
-    // Iterate through each region in the layer
-    for (const Slic3r::LayerRegion* region : layer->regions) {
-        if (!region) continue;
-
-        // If DMLS thermal segments (scanSegments) are populated, serialize them directly so
-        // the .marc slice file preserves all thermal segment types (identical to SvgLayers_slm).
-        if (!region->segment_hatches_.empty() || !region->segment_polylines_.empty()) {
-            for (const auto& seg_hatch : region->segment_hatches_) {
-                if (seg_hatch.hatches.empty()) continue;
-                std::vector<Marc::Line> m_lines;
-                converter->convrt(seg_hatch.hatches, m_lines);
-
-                Marc::Hatch m_hatch(thermal_to_geometry_type(seg_hatch.type));
-                m_hatch.tag.pointCount = static_cast<uint32_t>(m_lines.size() * 2);
-                m_hatch.lines = std::move(m_lines);
-                marcLayer.hatches.push_back(std::move(m_hatch));
-            }
-
-            for (const auto& seg_poly : region->segment_polylines_) {
-                if (seg_poly.polys.empty()) continue;
-                const GeometryType gtype = thermal_to_geometry_type(seg_poly.type);
-                for (const auto& poly : seg_poly.polys) {
-                    if (poly.points.empty()) continue;
-                    Marc::Polyline m_polyline(gtype);
-                    converter->convrt(poly, m_polyline);
-                    m_polyline.tag.pointCount = static_cast<uint32_t>(m_polyline.points.size());
-                    marcLayer.polylines.push_back(std::move(m_polyline));
-                }
-            }
-            continue;
-        }
-
-        // Fallback if thermal segmentation was not run on this region
-        // Process hatches (primary scan lines for SLM)
-        processHatches(region->hatches, marcLayer, converter);
-
-        // Process perimeter extrusions (boundary contours)
-        if (!region->perimeters.entities.empty()) {
-            processExtrusionEntities(region->perimeters.entities, marcLayer, converter);
-        }
-
-        // Process thin wall fills (thin fill geometry)
-        if (!region->thin_fills.entities.empty()) {
-            processExtrusionEntities(region->thin_fills.entities, marcLayer, converter);
-        }
-
-        // Process support surfaces (support structure polygons)
-        processSurfaceCollection(region->support_surfaces, marcLayer, converter);
-    }
-}
-
-/**
- * @brief Extracts hatch data (scan line segments) from a region.
- * 
- * Hatches represent the primary laser scan paths in SLM processing.
- * Each hatch consists of multiple line segments.
- * 
- * @param hatches Vector of SlmHatch objects
- * @param marcLayer Output layer to populate
- * @param converter Geometry converter for Slic3r to Marc type conversion
- */
-void Marc::MarcFile::processHatches(const std::vector<SlmHatch>& hatches, Layer& marcLayer,
-                                     std::unique_ptr<ExportMarcSlice>& converter) {
-    for (const SlmHatch& hatch : hatches) {
-        // Convert Slic3r lines to Marc lines
-        std::vector<Marc::Line> m_lines;
-        converter->convrt(hatch.lines(), m_lines);
-
-        // Classify hatch by surface type (Core, Overhang/Bridge, or Support)
-        GeometryType geom_type = GeometryType::CoreHatch;
-        if ((hatch.surface_type & Slic3r::stSupport) != 0) {
-            geom_type = GeometryType::SupportStructure;
-        } else if ((hatch.surface_type & Slic3r::stBridge) != 0) {
-            geom_type = GeometryType::OverhangHatch;
-        }
-
-        // Create Marc hatch structure
-        Marc::Hatch m_hatch(geom_type);  // Type-safe construction
-        m_hatch.tag.pointCount = static_cast<uint32_t>(m_lines.size() * 2);  // 2 points per line
-        m_hatch.lines = std::move(m_lines);  // Move semantics for efficiency
-
-        marcLayer.hatches.push_back(std::move(m_hatch));
-    }
-}
-
-/**
- * @brief Processes extrusion entities (paths, loops, collections) polymorphically.
- * 
- * Handles the recursive nature of ExtrusionEntityCollection. Extracts polylines
- * from extrusion paths and loops, converting them for output.
- * 
- * @param entities Vector of extrusion entity pointers
- * @param marcLayer Output layer to populate
- * @param converter Geometry converter
- */
-void Marc::MarcFile::processExtrusionEntities(const Slic3r::ExtrusionEntitiesPtr& entities, 
-                                               Layer& marcLayer,
-                                               std::unique_ptr<ExportMarcSlice>& converter) {
-    for (const Slic3r::ExtrusionEntity* entity : entities) {
-        processExtrusionEntity(entity, marcLayer, converter);
-    }
-}
-
-/**
- * @brief Recursively processes a single extrusion entity.
- * 
- * Handles three polymorphic types:
- * - ExtrusionPath: Single continuous polyline
- * - ExtrusionLoop: Closed loop of paths
- * - ExtrusionEntityCollection: Nested collection (recursive)
- * 
- * @param entity Pointer to extrusion entity
- * @param marcLayer Output layer to populate
- * @param converter Geometry converter
- */
-void Marc::MarcFile::processExtrusionEntity(const Slic3r::ExtrusionEntity* entity, Layer& marcLayer,
-                                             std::unique_ptr<ExportMarcSlice>& converter) {
-    if (!entity || !converter) return;
-
-    // Handle ExtrusionPath (single polyline segment)
-    if (const Slic3r::ExtrusionPath* path = dynamic_cast<const Slic3r::ExtrusionPath*>(entity)) {
-        Marc::Polyline m_polyline(GeometryType::Perimeter);  // Type-safe construction
-        converter->convrt(path->polyline, m_polyline);
-        m_polyline.tag.pointCount = static_cast<uint32_t>(m_polyline.points.size());
-        marcLayer.polylines.push_back(std::move(m_polyline));
-    }
-    // Handle ExtrusionLoop (closed contour)
-    else if (const Slic3r::ExtrusionLoop* loop = dynamic_cast<const Slic3r::ExtrusionLoop*>(entity)) {
-        // Process each path within the loop
-        for (const Slic3r::ExtrusionPath& path : loop->paths) {
-            Marc::Polyline m_polyline(GeometryType::Perimeter);
-            converter->convrt(path.polyline, m_polyline);
-            m_polyline.tag.pointCount = static_cast<uint32_t>(m_polyline.points.size());
-            marcLayer.polylines.push_back(std::move(m_polyline));
-        }
-    }
-    // Handle ExtrusionEntityCollection (recursive call)
-    else if (const Slic3r::ExtrusionEntityCollection* collection = 
-             dynamic_cast<const Slic3r::ExtrusionEntityCollection*>(entity)) {
-        processExtrusionEntities(collection->entities, marcLayer, converter);
-    }
-}
-
-/**
- * @brief Processes support surfaces and converts them to polygons.
- * 
- * Support surfaces represent the structure needed to support overhanging features.
- * Extracts expolygon data (contours + holes) and stores as Marc polygons.
- * 
- * @param surfaces SurfaceCollection containing support geometry
- * @param marcLayer Output layer to populate
- * @param converter Geometry converter
- */
-void Marc::MarcFile::processSurfaceCollection(const Slic3r::SurfaceCollection& surfaces, Layer& marcLayer,
-                                               std::unique_ptr<ExportMarcSlice>& converter) {
-    if (surfaces.surfaces.empty()) return;
-
-    for (const Slic3r::Surface& surface : surfaces.surfaces) {
-        // Get the expolygon (polygon with holes) from surface
-        const Slic3r::ExPolygon& expolygon = surface.expolygon;
-
-        // Convert contour (outer boundary)
-        Slic3r::Polygon contour_poly = expolygon.contour;
-        Marc::Polygon m_contour_poly(GeometryType::SupportStructure);  // Type-safe construction
-        converter->convrt(contour_poly, m_contour_poly);
-        m_contour_poly.tag.pointCount = static_cast<uint32_t>(m_contour_poly.points.size());
-        marcLayer.polygons.push_back(std::move(m_contour_poly));
-
-        // Convert holes (inner boundaries)
-        for (const Slic3r::Polygon& hole : expolygon.holes) {
-            Marc::Polygon m_hole_poly(GeometryType::SupportStructure);
-            converter->convrt(hole, m_hole_poly);
-            m_hole_poly.tag.pointCount = static_cast<uint32_t>(m_hole_poly.points.size());
-            marcLayer.polygons.push_back(std::move(m_hole_poly));
-        }
-    }
-}
-
-
-
-
-
-/*
-void MarcFile::write_sla_svg(const Slic3r::SLAPrint* sla_print)  // Writes original slaprint data
-{   //sla_print->doSomething();  // assuming SLAPrint has a method doSomething()
-        //std::cout << "writingnow\n" << std::endl ;
-// ----data structure of in  SLA layer----
-//ExPolygonCollection slices;// Just  ExPolygons expolygons;
-//ExPolygonCollection perimeters;
-//ExtrusionEntityCollection infill;
-//ExPolygonCollection solid_infill;
-//float slice_z, print_z;
-//bool solid;
-Slic3r::Pointf origin;
-//BoundingBoxf3 bb=sla_print->bb;
-   // origin.x= bb.min.x;
-   // origin.y= bb.min.y;
-int i=0;
-//FOREACH_LAYER(object, layer)
-for (const auto& layerm :sla_print->layers)
-{  
-    std::string outputfile("Layer");
-    std::ostringstream num;
-    num << ++i;
-  // outputfile=outputfile+num.str();
-  //const char *ch= outputfile.c_str();
-  //sv->layer_section_start(ch);
-   Marc::SVG *sv  = new SVG(outputfile+num.str()+std::string(".svg")); // allocate memory
-   sv->draw( Slic3r::Point(0,0 ), std::string("red"), scale_(0.1));
-   sv->draw( Slic3r::Point(0,0 ), std::string("none"), scale_(80));
-    
- 
-
-  
-
-//-------------------------------------------------------------------------
-
-Slic3r::ExtrusionEntityCollection m_fills = layerm.infill.flatten(1);
-Slic3r::ExtrusionEntitiesPtr entities = m_fills.entities;
-
-for (Slic3r::ExtrusionEntitiesPtr::const_iterator it = entities.begin(); it != entities.end(); ++it) {
-    Slic3r::ExtrusionPath* path = dynamic_cast<Slic3r::ExtrusionPath*>(*it);
-    if (path) {
-        // Translate the path
-        Slic3r::Polyline translated_path = path->polyline;
-        //translated_path.translate(object->_copies_shift);
-
-        // Draw the points from the translated polyline
-        sv->draw(translated_path, role_color(*it), 0.1);
-    }
-}
-
-
-
- 
-
-//__________________________________________________________________
-//ExPolygonCollection slices   expolygons
-  //for (auto surface =layerm->slices.surfaces.begin(); surface != layerm->slices.surfaces.end(); ++surface) 
-  for (const auto& expolygon :layerm.slices)
-  {
-    
-       // Slic3r::ExPolygon expp= surface->expolygon;
-        Slic3r::Polyline translated_path = expolygon.contour;
-        //translated_path.translate(object->_copies_shift);
-        sv->draw(translated_path,"green" , 0.2);
-        Slic3r::Polygons polys=expolygon.holes;
-        for (const auto& poly : polys)
-        {  translated_path=poly;
-           // translated_path.translate(object->_copies_shift);
-           sv->draw(translated_path, "green", 0.2);
-        }
-	
-    }
-
-//____________________________________________________________________
-//ExPolygonCollection perimeters;
-for (const auto& expolygon :layerm.perimeters)
-  {
-    
-       // Slic3r::ExPolygon expp= surface->expolygon;
-        Slic3r::Polyline translated_path = expolygon.contour;
-        //translated_path.translate(object->_copies_shift);
-        sv->draw(translated_path,"red" , 0.2);
-        Slic3r::Polygons polys=expolygon.holes;
-        for (const auto& poly : polys)
-        {  translated_path=poly;
-           // translated_path.translate(object->_copies_shift);
-           sv->draw(translated_path, "red", 0.2);
-        }
-	
-    }
-
-
-
-//-----------------------------------------------------------------------------
-//ExPolygonCollection solid_infill;
-
-for (const auto& expolygon :layerm.solid_infill)
-  {
-    
-       // Slic3r::ExPolygon expp= surface->expolygon;
-        Slic3r::Polyline translated_path = expolygon.contour;
-        //translated_path.translate(object->_copies_shift);
-        //sv->draw(translated_path,"red" , 0.2);
-        Slic3r::Polygons polys=expolygon.holes;
-        for (const auto& poly : polys)
-        {  translated_path=poly;
-           // translated_path.translate(object->_copies_shift);
-           //sv->draw(translated_path, "red", 0.2);
-        }
-	
-    }
-
-
-//______________________________________________________________________________
-//PolylineCollection unsupported_bridge_edges;
-
-//______________________________________________________________________________
-
-    //sv->layer_section_end();
-    delete  sv;
-    //std::cout << "writingEnd\n" << std::endl ;
-    
-    }//Each Layer
-}//scope
-
-
-*/
-
-std::string MarcFile::role_color(Slic3r::ExtrusionEntity *entity) const
-{
-    if (entity == nullptr) {
-        return "white"; // or handle error appropriately
-    }
-    
-    if (entity->is_perimeter()) return "black";
-    if (entity->is_infill()) return "red";
-    if (entity->is_solid_infill()) return "green";  // corrected typo
-    // if (entity->is_bridge()) return "blue";
-    
-    return "darkmagenta";
-}
-
-std::string MarcFile::surface_color(Slic3r::Surface* surface) const
-{
-    if (surface == nullptr) {
-        return "white"; // or handle error appropriately
-    }
-    Slic3r::SurfaceType  type=surface->surface_type;
-    //stTop            = 0b1,       /// stTop: it has nothing just on top of it
-    //stBottom         = 0b10,      /// stBottom: it's a surface with nothing just under it (or the base plate, or a support)
-    //stInternal       = 0b100,     /// stInternal: not top nor bottom
-    //stSolid          = 0b1000,    /// stSolid: modify the stInternal to say it should be at 100% infill
-    //stBridge         = 0b10000,   /// stBridge: modify stBottom or stInternal to say it should be extruded as a bridge
-    //stVoid           = 0b100000 
-    if(type==stTop) return "bisque";
-    if(type==stBottom) return "darkorange";
-    if(type==stInternal) return "blueviolet";
-    if(type==stSolid) return "chartreuse";
-    if(type==stBridge) return "darkcyan";
-    if(type==stVoid) return "black";
-
-    
-    return "darkmagenta";
-}
-
-
-
-
-
 } // namespace Marc
-

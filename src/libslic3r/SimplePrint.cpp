@@ -11,28 +11,32 @@ SimplePrint::set_model(const Model &model) {
     // make method idempotent so that the object is reusable
     this->_print.clear_objects();
     
-    // align to z = 0
-    for (ModelObject* o : this->_model.objects)
-        o->translate(0, 0, -o->bounding_box().min.z);
-    
-    // make sure all objects have at least one defined instance
-    if (this->_model.add_default_instances() && this->arrange) {
-        // if we added at least one default instance, we need to rearrange
-        //const BoundingBoxf bb;//{ this->_print.config.bed_shape.values };
+    if (this->explicit_placement) {
+        // Explicit GUI XYZ placement: preserve exact world (X, Y, Z) of all volumes
+        this->_model.add_default_instances();
+        this->_print.jconfig.explicit_world_z = true;
+    } else {
+        this->_print.jconfig.explicit_world_z = false;
 
-          BoundingBoxf bb(Pointf(-50, -50), Pointf(50, 50));
-        this->_model.arrange_objects(5, &bb);  // arrange at 5mm
-    }
-    
-    if (this->center) {
-        const Polygon bed_polygon = Polygon({
-    Point(-50, -50),
-    Point(50, -50),
-    Point(50, 50),
-    Point(-50, 50)
-});
-        //const Polygon bed_polygon{ scale(this->_print.config.bed_shape.values) };
-        this->_model.center_instances_around_point(Slic3r::Pointf::new_unscale(bed_polygon.centroid()));
+        // align to z = 0
+        for (ModelObject* o : this->_model.objects)
+            o->translate(0, 0, -o->bounding_box().min.z);
+        
+        // make sure all objects have at least one defined instance
+        if (this->_model.add_default_instances() && this->arrange) {
+            BoundingBoxf bb(Pointf(-50, -50), Pointf(50, 50));
+            this->_model.arrange_objects(5, &bb);  // arrange at 5mm
+        }
+        
+        if (this->center) {
+            const Polygon bed_polygon = Polygon({
+                Point(-50, -50),
+                Point(50, -50),
+                Point(50, 50),
+                Point(-50, 50)
+            });
+            this->_model.center_instances_around_point(Slic3r::Pointf::new_unscale(bed_polygon.centroid()));
+        }
     }
     
     for (ModelObject* o : this->_model.objects) {

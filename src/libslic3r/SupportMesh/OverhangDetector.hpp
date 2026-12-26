@@ -16,7 +16,8 @@ public:
     /// boundary-first + hexagonal interior 3D support anchor sites.
     OverhangDetectionResult detect_and_sample(const TriangleMesh& elevated_part_mesh,
                                               const MeshBVH& bvh,
-                                              const SlmConfig& cfg) const;
+                                              const SlmConfig& cfg,
+                                              const std::atomic<bool>* cancel_flag = nullptr) const;
 };
 
 } // namespace SupportMesh
