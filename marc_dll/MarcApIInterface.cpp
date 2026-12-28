@@ -34,6 +34,205 @@ std::string safe_bounded_cstr(const char* buf, std::size_t capacity, const char*
     return std::string(buf, len);
 }
 
+// Safely reads a variable-length UTF-8 C string (supports full 32,767-char Windows extended paths)
+std::string safe_variable_utf8_cstr(const char* str, const char* field_name, bool allow_empty = false) {
+    constexpr std::size_t kMaxExtendedPathBytes = 32768u;
+    if (!str) {
+        if (allow_empty) return std::string();
+        throw std::invalid_argument(std::string("Null pointer passed for '") + field_name + "'.");
+    }
+    const std::size_t len = ::strnlen(str, kMaxExtendedPathBytes);
+    if (len >= kMaxExtendedPathBytes) {
+        throw std::invalid_argument(
+            std::string("UTF-8 string '") + field_name + "' exceeds 32767-byte maximum length.");
+    }
+    if (!allow_empty && len == 0u) {
+        throw std::invalid_argument(std::string("Empty string passed for '") + field_name + "'.");
+    }
+    return std::string(str, len);
+}
+
+char* dup_cstr_malloc(const std::string& s) noexcept {
+    char* p = static_cast<char*>(std::malloc(s.size() + 1u));
+    if (!p) return nullptr;
+    if (!s.empty()) {
+        std::memcpy(p, s.data(), s.size());
+    }
+    p[s.size()] = '\0';
+    return p;
+}
+
+std::vector<InternalModel> convert_models_v3_to_internal(const MarcModelSpecArrayV3& modelArray) {
+    if (modelArray.count == 0) {
+        throw std::invalid_argument("MarcModelSpecArrayV3.count must be > 0.");
+    }
+    if (modelArray.models == nullptr) {
+        throw std::invalid_argument("MarcModelSpecArrayV3.models is null while count > 0.");
+    }
+
+    std::vector<InternalModel> result;
+    result.reserve(modelArray.count);
+
+    for (std::size_t i = 0; i < modelArray.count; ++i) {
+        const MarcModelSpecV3& m = modelArray.models[i];
+        if (m.struct_size != sizeof(MarcModelSpecV3)) {
+            throw std::invalid_argument(
+                "MarcModelSpecV3.struct_size mismatch at index " + std::to_string(i) +
+                " (expected " + std::to_string(sizeof(MarcModelSpecV3)) +
+                ", got " + std::to_string(m.struct_size) + ").");
+        }
+        if (static_cast<int32_t>(m.input_format) < MARC_MESH_FORMAT_AUTO ||
+            static_cast<int32_t>(m.input_format) > MARC_MESH_FORMAT_POV) {
+            throw std::invalid_argument("Invalid MarcMeshFormat in MarcModelSpecV3 at index " + std::to_string(i) + ".");
+        }
+        if (static_cast<int32_t>(m.pov_axis_mode) < MARC_POV_AXIS_PRESERVE_XYZ ||
+            static_cast<int32_t>(m.pov_axis_mode) > MARC_POV_AXIS_LH_YUP_TO_RH_ZUP) {
+            throw std::invalid_argument("Invalid MarcPovAxisMode in MarcModelSpecV3 at index " + std::to_string(i) + ".");
+        }
+        if (!std::isfinite(m.unit_scale_override)) {
+            throw std::invalid_argument("Non-finite unit_scale_override in MarcModelSpecV3 at index " + std::to_string(i) + ".");
+        }
+
+        InternalModel im;
+        im.path                = safe_variable_utf8_cstr(m.path_utf8, "MarcModelSpecV3.path_utf8", false);
+        im.buildconfig         = safe_variable_utf8_cstr(m.buildconfig_utf8, "MarcModelSpecV3.buildconfig_utf8", true);
+        im.number              = static_cast<int>(m.model_id);
+        im.xpos                = m.xpos;
+        im.ypos                = m.ypos;
+        im.zpos                = m.zpos;
+        im.roll                = m.roll;
+        im.pitch               = m.pitch;
+        im.yaw                 = m.yaw;
+        im.scale               = m.scale;
+        im.flags               = m.flags;
+        im.input_format        = static_cast<int32_t>(m.input_format);
+        im.pov_axis_mode       = static_cast<int32_t>(m.pov_axis_mode);
+        im.unit_scale_override = m.unit_scale_override;
+
+        result.push_back(std::move(im));
+    }
+    return result;
+}
+
+void parse_convert_options_c_struct(
+    const MarcConvertOptions* opts,
+    Slic3r::IO::MeshLoadOptions& out_load,
+    Slic3r::IO::MeshSaveOptions& out_save,
+    bool& out_apply_world_trafo,
+    MarcAPI::IOProgressHandler& out_prog_cb,
+    MarcAPI::IODiagnosticHandler& out_diag_cb) {
+
+    out_load = Slic3r::IO::MeshLoadOptions{};
+    out_save = Slic3r::IO::MeshSaveOptions{};
+    out_save.overwrite_existing = false; // Explicit flag controls overwrite in C-ABI
+    out_apply_world_trafo       = false;
+    out_prog_cb                 = nullptr;
+    out_diag_cb                 = nullptr;
+
+    if (!opts) {
+        // Default options when caller passes NULL: binary STL / auto format, allow overwrite
+        out_save.overwrite_existing = true;
+        return;
+    }
+
+    if (opts->struct_size != sizeof(MarcConvertOptions)) {
+        throw std::invalid_argument(
+            "MarcConvertOptions.struct_size mismatch (expected " +
+            std::to_string(sizeof(MarcConvertOptions)) + ", got " +
+            std::to_string(opts->struct_size) + ").");
+    }
+    if (static_cast<int32_t>(opts->src_format) < MARC_MESH_FORMAT_AUTO ||
+        static_cast<int32_t>(opts->src_format) > MARC_MESH_FORMAT_POV ||
+        static_cast<int32_t>(opts->dst_format) < MARC_MESH_FORMAT_AUTO ||
+        static_cast<int32_t>(opts->dst_format) > MARC_MESH_FORMAT_POV) {
+        throw std::invalid_argument("Invalid MarcMeshFormat in MarcConvertOptions.");
+    }
+    if (static_cast<int32_t>(opts->pov_axis_mode) < MARC_POV_AXIS_PRESERVE_XYZ ||
+        static_cast<int32_t>(opts->pov_axis_mode) > MARC_POV_AXIS_LH_YUP_TO_RH_ZUP) {
+        throw std::invalid_argument("Invalid MarcPovAxisMode in MarcConvertOptions.");
+    }
+    if (!std::isfinite(opts->unit_scale_override)) {
+        throw std::invalid_argument("Non-finite unit_scale_override in MarcConvertOptions.");
+    }
+
+    out_load.format              = static_cast<Slic3r::IO::MeshFormat>(opts->src_format);
+    out_load.pov_axis_mode       = static_cast<Slic3r::IO::PovAxisMode>(opts->pov_axis_mode);
+    out_load.unit_scale_override = opts->unit_scale_override;
+    out_load.repair_mesh         = (opts->flags & MARC_CONV_FLAG_REPAIR_MESH) != 0u;
+
+    out_save.format             = static_cast<Slic3r::IO::MeshFormat>(opts->dst_format);
+    out_save.pov_axis_mode      = static_cast<Slic3r::IO::PovAxisMode>(opts->pov_axis_mode);
+    out_save.stl_binary         = (opts->flags & MARC_CONV_FLAG_STL_ASCII) == 0u;
+    out_save.amf_compressed     = (opts->flags & MARC_CONV_FLAG_AMF_COMPRESSED) != 0u;
+    out_save.pov_legacy_mesh    = (opts->flags & MARC_CONV_FLAG_POV_LEGACY_MESH) != 0u;
+    out_save.repair_before_save = (opts->flags & MARC_CONV_FLAG_REPAIR_MESH) != 0u;
+    out_save.center_xy          = (opts->flags & MARC_CONV_FLAG_CENTER_XY) != 0u;
+    out_save.drop_to_z0         = (opts->flags & MARC_CONV_FLAG_DROP_TO_Z0) != 0u;
+    out_save.overwrite_existing = (opts->flags & MARC_CONV_FLAG_OVERWRITE_EXISTING) != 0u;
+    out_save.create_parent_dirs = (opts->flags & MARC_CONV_FLAG_CREATE_PARENT_DIRS) != 0u;
+
+    out_apply_world_trafo = (opts->flags & MARC_CONV_FLAG_APPLY_WORLD_TRAFO) != 0u;
+
+    if (opts->progress_cb != nullptr) {
+        MarcIOProgressCallback c_prog = opts->progress_cb;
+        void* ud = opts->user_data;
+        out_prog_cb = [c_prog, ud](Slic3r::IO::IOStage stg, int32_t pct, uint64_t proc, uint64_t tot, const char* msg) {
+            c_prog(static_cast<MarcIOStage>(stg), pct, proc, tot, msg ? msg : "", ud);
+        };
+    }
+    if (opts->diagnostic_cb != nullptr) {
+        MarcIODiagnosticCallback c_diag = opts->diagnostic_cb;
+        void* ud = opts->user_data;
+        out_diag_cb = [c_diag, ud](const Slic3r::IO::IODiagnosticEntry& e) {
+            c_diag(static_cast<int32_t>(e.severity),
+                   static_cast<MarcIODiagnosticCode>(e.code),
+                   static_cast<MarcMeshFormat>(e.src_format),
+                   static_cast<MarcMeshFormat>(e.dst_format),
+                   e.message.c_str(),
+                   ud);
+        };
+    }
+}
+
+void populate_c_convert_result(
+    MarcConvertResult* dst,
+    MarcErrorCode status,
+    const Slic3r::IO::MeshConversionReport& rep) noexcept {
+
+    if (!dst) return;
+    std::memset(dst, 0, sizeof(MarcConvertResult));
+    dst->struct_size         = static_cast<uint32_t>(sizeof(MarcConvertResult));
+    dst->status              = status;
+    dst->resolved_src_format = static_cast<MarcMeshFormat>(rep.resolved_src_format);
+    dst->resolved_dst_format = static_cast<MarcMeshFormat>(rep.resolved_dst_format);
+    dst->elapsed_ms          = rep.elapsed_ms;
+    dst->vertex_count        = rep.vertex_count;
+    dst->triangle_count      = rep.triangle_count;
+    dst->object_count        = rep.object_count;
+    dst->output_bytes        = rep.output_bytes;
+    dst->warning_count       = rep.warning_count;
+
+    if (rep.bbox.defined) {
+        dst->bbox_min[0] = rep.bbox.min.x;
+        dst->bbox_min[1] = rep.bbox.min.y;
+        dst->bbox_min[2] = rep.bbox.min.z;
+        dst->bbox_max[0] = rep.bbox.max.x;
+        dst->bbox_max[1] = rep.bbox.max.y;
+        dst->bbox_max[2] = rep.bbox.max.z;
+    }
+
+    std::strncpy(dst->input_unit, rep.input_unit.c_str(), sizeof(dst->input_unit) - 1);
+    std::strncpy(dst->output_unit, rep.output_unit.c_str(), sizeof(dst->output_unit) - 1);
+
+    if (!rep.resolved_output_path.empty()) {
+        dst->resolved_output_path = dup_cstr_malloc(rep.resolved_output_path);
+    }
+    const std::string& summary = !rep.summary.empty()
+        ? rep.summary
+        : std::string(ErrorState::instance().get_last_error());
+    dst->summary_message = dup_cstr_malloc(summary);
+}
+
 std::vector<InternalModel> convert_models_to_internal(const GuiDataArray& modelArray) {
     if (modelArray.count > 0 && modelArray.models == nullptr) {
         throw std::invalid_argument("GuiDataArray.models is null while count > 0.");
@@ -687,8 +886,269 @@ MARC_API void cancel_current_operation(MarcHandle handle) {
     if (!handle) {
         return;
     }
-    // Lock-free atomic flag write: never blocks on handle mutex while preview/slicing is active
+    // Lock-free atomic flag write: never blocks on handle mutex while preview/slicing/conversion is active
     static_cast<MarcAPI*>(handle)->requestCancel();
+}
+
+// ============================================================================
+// V2.2 Additive Multi-Format I/O & Interconversion C-ABI Implementations
+// ============================================================================
+
+MARC_API MarcErrorCode get_supported_mesh_formats(MarcMeshFormatInfoArray* out_formats) {
+    ScopedDllCallGuard crash_guard("get_supported_mesh_formats");
+    try {
+        ErrorState::instance().clear_error();
+        if (!out_formats) {
+            ErrorState::instance().set_error("Null out_formats pointer passed to get_supported_mesh_formats.");
+            return MARC_E_INVALID;
+        }
+        out_formats->formats              = nullptr;
+        out_formats->count                = 0u;
+        out_formats->combined_open_filter = nullptr;
+
+        const auto& meta = Slic3r::IO::MeshCodecRegistry::supportedFormats();
+        MarcMeshFormatInfo* arr = static_cast<MarcMeshFormatInfo*>(
+            std::calloc(meta.size(), sizeof(MarcMeshFormatInfo)));
+        if (!arr) {
+            ErrorState::instance().set_error("Out of memory allocating MarcMeshFormatInfoArray.");
+            return MARC_E_FAIL;
+        }
+
+        auto rollback = [&](std::size_t n) noexcept {
+            for (std::size_t k = 0; k < n; ++k) {
+                std::free(const_cast<char*>(arr[k].name));
+                std::free(const_cast<char*>(arr[k].primary_extension));
+                std::free(const_cast<char*>(arr[k].extensions_csv));
+                std::free(const_cast<char*>(arr[k].dialog_filter));
+            }
+            std::free(arr);
+        };
+
+        for (std::size_t i = 0; i < meta.size(); ++i) {
+            arr[i].struct_size       = static_cast<uint32_t>(sizeof(MarcMeshFormatInfo));
+            arr[i].format            = static_cast<MarcMeshFormat>(meta[i].format);
+            arr[i].capabilities      = meta[i].capabilities;
+            arr[i].name              = dup_cstr_malloc(meta[i].name);
+            arr[i].primary_extension = dup_cstr_malloc(meta[i].primary_extension);
+            arr[i].extensions_csv    = dup_cstr_malloc(meta[i].extensions_csv);
+            arr[i].dialog_filter     = dup_cstr_malloc(meta[i].dialog_filter);
+            if (!arr[i].name || !arr[i].primary_extension || !arr[i].extensions_csv || !arr[i].dialog_filter) {
+                rollback(i + 1);
+                ErrorState::instance().set_error("Out of memory duplicating format descriptor strings.");
+                return MARC_E_FAIL;
+            }
+        }
+
+        char* combined = dup_cstr_malloc(Slic3r::IO::MeshCodecRegistry::combinedOpenDialogFilter());
+        if (!combined) {
+            rollback(meta.size());
+            ErrorState::instance().set_error("Out of memory duplicating combined open dialog filter.");
+            return MARC_E_FAIL;
+        }
+
+        out_formats->formats              = arr;
+        out_formats->count                = meta.size();
+        out_formats->combined_open_filter = combined;
+        return MARC_S_OK;
+    } catch (const std::exception& e) {
+        ErrorState::instance().set_error(std::string("Exception in get_supported_mesh_formats: ") + e.what());
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown exception in get_supported_mesh_formats.");
+        return MARC_E_FAIL;
+    }
+}
+
+MARC_API MarcErrorCode free_mesh_format_info_array(MarcMeshFormatInfoArray array) {
+    ScopedDllCallGuard crash_guard("free_mesh_format_info_array");
+    try {
+        if (array.formats) {
+            for (std::size_t i = 0; i < array.count; ++i) {
+                std::free(const_cast<char*>(array.formats[i].name));
+                std::free(const_cast<char*>(array.formats[i].primary_extension));
+                std::free(const_cast<char*>(array.formats[i].extensions_csv));
+                std::free(const_cast<char*>(array.formats[i].dialog_filter));
+            }
+            std::free(array.formats);
+        }
+        if (array.combined_open_filter) {
+            std::free(const_cast<char*>(array.combined_open_filter));
+        }
+        return MARC_S_OK;
+    } catch (const std::exception& e) {
+        ErrorState::instance().set_error(std::string("Exception in free_mesh_format_info_array: ") + e.what());
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown exception in free_mesh_format_info_array.");
+        return MARC_E_FAIL;
+    }
+}
+
+MARC_API MarcErrorCode detect_mesh_format(const char* file_path_utf8, MarcMeshFormat* out_format) {
+    ScopedDllCallGuard crash_guard("detect_mesh_format");
+    try {
+        ErrorState::instance().clear_error();
+        if (!out_format) {
+            ErrorState::instance().set_error("Null out_format pointer passed to detect_mesh_format.");
+            return MARC_E_INVALID;
+        }
+        *out_format = MARC_MESH_FORMAT_AUTO;
+        const std::string path_str = safe_variable_utf8_cstr(file_path_utf8, "file_path_utf8", false);
+
+        Slic3r::IO::MeshFormat detected = Slic3r::IO::MeshFormat::Auto;
+        std::string err;
+        if (!Slic3r::IO::MeshFormatSniffer::detectInputFormat(
+                path_str, Slic3r::IO::MeshFormat::Auto, detected, nullptr, err)) {
+            ErrorState::instance().set_error(err);
+            return MARC_E_FAIL;
+        }
+        *out_format = static_cast<MarcMeshFormat>(detected);
+        return MARC_S_OK;
+    } catch (const std::invalid_argument& e) {
+        ErrorState::instance().set_error(std::string("Invalid argument in detect_mesh_format: ") + e.what());
+        return MARC_E_INVALID;
+    } catch (const std::exception& e) {
+        ErrorState::instance().set_error(std::string("Exception in detect_mesh_format: ") + e.what());
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown exception in detect_mesh_format.");
+        return MARC_E_FAIL;
+    }
+}
+
+MARC_API MarcErrorCode register_io_progress_callback(
+    MarcHandle handle,
+    MarcIOProgressCallback callback,
+    void* user_data) {
+    return invoke_api_op(handle, "register_io_progress_callback", [callback, user_data](MarcAPI* api) {
+        if (!callback) {
+            api->registerIOProgressCallback(nullptr);
+        } else {
+            api->registerIOProgressCallback(
+                [callback, user_data](Slic3r::IO::IOStage stg, int32_t pct, uint64_t proc, uint64_t tot, const char* msg) {
+                    callback(static_cast<MarcIOStage>(stg), pct, proc, tot, msg ? msg : "", user_data);
+                });
+        }
+        return MARC_S_OK;
+    }, /*allow_modal_ui=*/false);
+}
+
+MARC_API MarcErrorCode register_io_diagnostic_callback(
+    MarcHandle handle,
+    MarcIODiagnosticCallback callback,
+    void* user_data) {
+    return invoke_api_op(handle, "register_io_diagnostic_callback", [callback, user_data](MarcAPI* api) {
+        if (!callback) {
+            api->registerIODiagnosticCallback(nullptr);
+        } else {
+            api->registerIODiagnosticCallback(
+                [callback, user_data](const Slic3r::IO::IODiagnosticEntry& e) {
+                    callback(static_cast<int32_t>(e.severity),
+                             static_cast<MarcIODiagnosticCode>(e.code),
+                             static_cast<MarcMeshFormat>(e.src_format),
+                             static_cast<MarcMeshFormat>(e.dst_format),
+                             e.message.c_str(),
+                             user_data);
+                });
+        }
+        return MARC_S_OK;
+    }, /*allow_modal_ui=*/false);
+}
+
+MARC_API MarcErrorCode convert_mesh_file(
+    MarcHandle                handle,
+    const char*               input_path_utf8,
+    const char*               output_path_utf8,
+    const MarcConvertOptions* options,
+    MarcConvertResult*        out_result) {
+
+    if (out_result) {
+        std::memset(out_result, 0, sizeof(MarcConvertResult));
+        out_result->struct_size = static_cast<uint32_t>(sizeof(MarcConvertResult));
+        out_result->status      = MARC_E_FAIL;
+    }
+
+    Slic3r::IO::MeshConversionReport report;
+    MarcErrorCode rc = invoke_api_op(handle, "convert_mesh_file", [&](MarcAPI* api) {
+        const std::string in_str  = safe_variable_utf8_cstr(input_path_utf8, "input_path_utf8", false);
+        const std::string out_str = safe_variable_utf8_cstr(output_path_utf8, "output_path_utf8", false);
+
+        Slic3r::IO::MeshLoadOptions load_opts;
+        Slic3r::IO::MeshSaveOptions save_opts;
+        bool apply_world = false;
+        MarcAPI::IOProgressHandler op_prog;
+        MarcAPI::IODiagnosticHandler op_diag;
+        parse_convert_options_c_struct(options, load_opts, save_opts, apply_world, op_prog, op_diag);
+
+        return api->convertMeshFile(in_str, out_str, load_opts, save_opts, report, std::move(op_prog), std::move(op_diag));
+    }, /*allow_modal_ui=*/false);
+
+    if (out_result) {
+        populate_c_convert_result(out_result, rc, report);
+    }
+    return rc;
+}
+
+MARC_API MarcErrorCode export_loaded_model(
+    MarcHandle                handle,
+    int32_t                   model_id,
+    const char*               output_path_utf8,
+    const MarcConvertOptions* options,
+    MarcConvertResult*        out_result) {
+
+    if (out_result) {
+        std::memset(out_result, 0, sizeof(MarcConvertResult));
+        out_result->struct_size = static_cast<uint32_t>(sizeof(MarcConvertResult));
+        out_result->status      = MARC_E_FAIL;
+    }
+
+    Slic3r::IO::MeshConversionReport report;
+    MarcErrorCode rc = invoke_api_op(handle, "export_loaded_model", [&](MarcAPI* api) {
+        const std::string out_str = safe_variable_utf8_cstr(output_path_utf8, "output_path_utf8", false);
+
+        Slic3r::IO::MeshLoadOptions load_opts;
+        Slic3r::IO::MeshSaveOptions save_opts;
+        bool apply_world = false;
+        MarcAPI::IOProgressHandler op_prog;
+        MarcAPI::IODiagnosticHandler op_diag;
+        parse_convert_options_c_struct(options, load_opts, save_opts, apply_world, op_prog, op_diag);
+
+        return api->exportLoadedModel(
+            model_id, out_str, apply_world, save_opts, report, std::move(op_prog), std::move(op_diag));
+    }, /*allow_modal_ui=*/false);
+
+    if (out_result) {
+        populate_c_convert_result(out_result, rc, report);
+    }
+    return rc;
+}
+
+MARC_API MarcErrorCode free_convert_result(MarcConvertResult* result) {
+    ScopedDllCallGuard crash_guard("free_convert_result");
+    try {
+        if (!result) return MARC_S_OK;
+        if (result->resolved_output_path) {
+            std::free(const_cast<char*>(result->resolved_output_path));
+            result->resolved_output_path = nullptr;
+        }
+        if (result->summary_message) {
+            std::free(const_cast<char*>(result->summary_message));
+            result->summary_message = nullptr;
+        }
+        return MARC_S_OK;
+    } catch (const std::exception& e) {
+        ErrorState::instance().set_error(std::string("Exception in free_convert_result: ") + e.what());
+        return MARC_E_FAIL;
+    } catch (...) {
+        ErrorState::instance().set_error("Unknown exception in free_convert_result.");
+        return MARC_E_FAIL;
+    }
+}
+
+MARC_API MarcErrorCode set_models_v3(MarcHandle handle, MarcModelSpecArrayV3 models) {
+    return invoke_api_op(handle, "set_models_v3", [&](MarcAPI* api) {
+        return api->setModelsV3(convert_models_v3_to_internal(models));
+    }, /*allow_modal_ui=*/false);
 }
 
 } // extern "C"

@@ -225,3 +225,280 @@ Output Directory:
 [2026-12-26 13:50:54] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
 [2026-12-26 13:50:54] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
 [2026-12-26 13:50:54] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.
+[2026-12-28 18:27:45] Error: POV file contains no explicit mesh or mesh2 triangle geometry.
+[2026-12-28 18:27:45] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file contains no explicit mesh or mesh2 triangle geometry.
+[2026-12-28 18:27:46] Error: Unable to detect a supported 3D mesh format (STL, OBJ, AMF, 3MF, POV) for 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\corrupt.3mf'.
+[2026-12-28 18:27:46] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Unable to detect a supported 3D mesh format (STL, OBJ, AMF, 3MF, POV) for 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\corrupt.3mf'.
+[2026-12-28 18:27:46] Error: POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:27:46] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:27:46] Error: Failed to create destination directory 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\GUI Save Dialog Übung モデル\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': No such file or directory
+[2026-12-28 18:27:46] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Failed to create destination directory 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\GUI Save Dialog Übung モデル\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': No such file or directory
+[2026-12-28 18:27:46] Error: Destination file already exists and overwrite is disabled: 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\existing_precious_model.stl'.
+[2026-12-28 18:27:46] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Destination file already exists and overwrite is disabled: 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\existing_precious_model.stl'.
+[2026-12-28 18:27:46] Error: POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:27:46] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:27:46] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN\seed_STL_BIN_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN\seed_STL_BIN_SvgLayers_Slm
+[2026-12-28 18:27:46] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ\seed_OBJ_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ\seed_OBJ_SvgLayers_Slm
+[2026-12-28 18:27:47] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML\seed_AMF_XML_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML\seed_AMF_XML_SvgLayers_Slm
+[2026-12-28 18:27:47] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC\seed_3MF_OPC_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC\seed_3MF_OPC_SvgLayers_Slm
+[2026-12-28 18:27:47] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2\seed_POV_MESH2_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2\seed_POV_MESH2_SvgLayers_Slm
+[2026-12-28 18:27:50] Error: Mesh conversion cancelled by caller.
+[2026-12-28 18:33:50] Error: Unable to detect a supported 3D mesh format (STL, OBJ, AMF, 3MF, POV) for 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\corrupt.3mf'.
+[2026-12-28 18:33:50] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Unable to detect a supported 3D mesh format (STL, OBJ, AMF, 3MF, POV) for 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\corrupt.3mf'.
+[2026-12-28 18:33:50] Error: POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:33:50] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:33:50] Error: Destination file already exists and overwrite is disabled: 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\existing_precious_model.stl'.
+[2026-12-28 18:33:50] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Destination file already exists and overwrite is disabled: 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\existing_precious_model.stl'.
+[2026-12-28 18:33:50] Error: POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:33:50] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:33:51] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN\seed_STL_BIN_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN\seed_STL_BIN_SvgLayers_Slm
+[2026-12-28 18:33:51] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ\seed_OBJ_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ\seed_OBJ_SvgLayers_Slm
+[2026-12-28 18:33:52] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML\seed_AMF_XML_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML\seed_AMF_XML_SvgLayers_Slm
+[2026-12-28 18:33:52] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC\seed_3MF_OPC_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC\seed_3MF_OPC_SvgLayers_Slm
+[2026-12-28 18:33:52] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2\seed_POV_MESH2_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2\seed_POV_MESH2_SvgLayers_Slm
+[2026-12-28 18:33:54] Error: Mesh conversion cancelled by caller.
+[2026-12-28 18:38:37] Error: Unable to detect a supported 3D mesh format (STL, OBJ, AMF, 3MF, POV) for 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\corrupt.3mf'.
+[2026-12-28 18:38:37] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Unable to detect a supported 3D mesh format (STL, OBJ, AMF, 3MF, POV) for 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\corrupt.3mf'.
+[2026-12-28 18:38:37] Error: POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:38:37] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:38:37] Error: Destination file already exists and overwrite is disabled: 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\existing_precious_model.stl'.
+[2026-12-28 18:38:37] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] Destination file already exists and overwrite is disabled: 'D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\existing_precious_model.stl'.
+[2026-12-28 18:38:37] Error: POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:38:37] [ERROR] MARC Slicer DLL Error - [convert_mesh_file] POV file relies on unsupported procedural CSG primitive 'difference' (at line 2) and contains 0 explicit mesh/mesh2 triangles.
+[2026-12-28 18:38:38] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN\seed_STL_BIN_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_STL_BIN\seed_STL_BIN_SvgLayers_Slm
+[2026-12-28 18:38:38] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ\seed_OBJ_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_OBJ\seed_OBJ_SvgLayers_Slm
+[2026-12-28 18:38:39] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML\seed_AMF_XML_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_AMF_XML\seed_AMF_XML_SvgLayers_Slm
+[2026-12-28 18:38:39] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC\seed_3MF_OPC_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_3MF_OPC\seed_3MF_OPC_SvgLayers_Slm
+[2026-12-28 18:38:39] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2\seed_POV_MESH2_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_multiformat_io_tmp\slice_out_POV_MESH2\seed_POV_MESH2_SvgLayers_Slm
+[2026-12-28 18:38:41] Error: Mesh conversion cancelled by caller.
+[2026-12-28 18:38:41] Error: Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_power.jsonc': global config style[8 'CoreNormalHatch'] laserPower=9999 W violates machine safety envelope (0, 1000] W.
+[2026-12-28 18:38:41] [ERROR] MARC Slicer DLL Error - [set_config_json] Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_power.jsonc': global config style[8 'CoreNormalHatch'] laserPower=9999 W violates machine safety envelope (0, 1000] W.
+[2026-12-28 18:38:41] Error: Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_zero_speed.jsonc': global config style[8 'CoreNormalHatch'] (vector laserMode=0) laserSpeed=0 mm/s violates machine safety envelope (0, 10000] mm/s.
+[2026-12-28 18:38:41] [ERROR] MARC Slicer DLL Error - [set_config_json] Global laser style safety violation in 'D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\unsafe_zero_speed.jsonc': global config style[8 'CoreNormalHatch'] (vector laserMode=0) laserSpeed=0 mm/s violates machine safety envelope (0, 10000] mm/s.
+[2026-12-28 18:38:41] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 202 ('D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\part202_override.jsonc') requested layer_thickness=0.03 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-28 18:38:42] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out\doe_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_marc_v2_format_tmp\doe_3part_out\doe_coupon_SvgLayers_Slm
+[2026-12-28 18:38:42] Error: Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - Invalid build plate dimensions passed to create_marc_api (bed_width and bed_depth must be finite and > 0).
+[2026-12-28 18:38:42] Error: Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to set_placement_mode.
+[2026-12-28 18:38:42] Error: Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - Invalid (null) MarcHandle passed to generate_supports_preview.
+[2026-12-28 18:38:42] Error: Invalid MarcPlacementMode value (99).
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - [set_placement_mode] Invalid MarcPlacementMode value (99).
+[2026-12-28 18:38:42] Error: Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecV2.struct_size mismatch at index 0 (expected 1624, got 16).
+[2026-12-28 18:38:42] Error: Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model at index 0 contains non-finite coordinates/angles or invalid scale.
+[2026-12-28 18:38:42] Error: Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 has negative zpos (-2.500000 mm < 0.0 mm build plate).
+[2026-12-28 18:38:42] Error: Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-28 18:38:42] [ERROR] MARC Slicer DLL Error - [set_models_v2] Model ID 1 exceeds build-plate bounds: part world AABB X[89, 103] Y[-5, 5] Z[5, 13] vs plate X[-100, 100] Y[-100, 100] Z >= 0.
+[2026-12-28 18:38:43] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\finalized_export\asym_coupon_Part_Elevated.stl
+[2026-12-28 18:38:43] Error: Requested model_id 999 was not found on the build plate.
+[2026-12-28 18:38:43] [ERROR] MARC Slicer DLL Error - [generate_supports_for_model] Requested model_id 999 was not found on the build plate.
+[2026-12-28 18:38:44] Error: Support preview cancelled.
+[2026-12-28 18:38:44] Error: Invalid argument in set_models_v2: MarcModelSpecArrayV2.models is null while count > 0.
+[2026-12-28 18:38:44] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: MarcModelSpecArrayV2.models is null while count > 0.
+[2026-12-28 18:38:44] Error: Invalid argument in set_models_v2: Input field 'MarcModelSpecV2.path' exceeds the 511-character buffer limit (path truncated or missing null terminator).
+[2026-12-28 18:38:44] [ERROR] MARC Slicer DLL - Invalid Input - Invalid argument in set_models_v2: Input field 'MarcModelSpecV2.path' exceeds the 511-character buffer limit (path truncated or missing null terminator).
+[2026-12-28 18:38:44] Error: Per-part config failed for model_id=314 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'): Unterminated JSONC block comment '/*' starting at line 3 in 'D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'.
+[2026-12-28 18:38:44] [ERROR] MARC Slicer DLL Error - [set_models_v2] Per-part config failed for model_id=314 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'): Unterminated JSONC block comment '/*' starting at line 3 in 'D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\bad_unterminated_part.json'.
+[2026-12-28 18:38:44] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 501 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\dense_sup.json') requested layer_thickness=0.04 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-28 18:38:45] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_after_preview\asym_coupon_Part_Elevated.stl
+[2026-12-28 18:38:45] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 501 ('D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\dense_sup.json') requested layer_thickness=0.04 mm, which differs from global build-plate layer_thickness=0.5 mm. Locking model layer_thickness to global value 0.5 mm.
+[2026-12-28 18:38:46] [INFO] MARC Slicer - Export Complete - DMLS slicing and .marc-based SVG export completed successfully.
+
+Output Directory:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct
+
+1. MARC Binary Slice File:
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Slice.marc
+
+2. Layer Scan Vector SVGs (generated from .marc):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_SvgLayers_Slm
+
+3. 3D Support Structure Mesh (pillar, low-res STL):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Supports_pillar.stl
+
+4. Elevated Part Visualization Mesh (.stl):
+   D:\Slicer-Library\Test\OutPut\_dll_v2_test_tmp\export_direct\asym_coupon_Part_Elevated.stl
+[2026-12-28 18:38:47] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.2 mm. Locking model layer_thickness to global value 0.2 mm.
+[2026-12-28 18:38:47] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.
+[2026-12-28 18:38:47] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-28 18:38:47] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 1 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part1.json') requested layer_thickness=0.05 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-28 18:38:47] [WARNING] MARC Slicer - Layer Thickness Locked - Model ID 2 ('D:\Slicer-Library\Test\OutPut\_jsonc_per_part_tmp\part2.json') requested layer_thickness=0.2 mm, which differs from global build-plate layer_thickness=0.15 mm. Locking model layer_thickness to global value 0.15 mm.
+[2026-12-28 18:38:47] [WARNING] MARC Slicer - Per-Part Config Fallback - Model ID 4 has MARC_MODEL_FLAG_HAS_PER_PART_CONFIG set, but buildconfig path is empty. Falling back to global configuration.

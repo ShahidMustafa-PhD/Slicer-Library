@@ -9,52 +9,58 @@
 
 namespace Slic3r { namespace IO {
 
-enum ExportFormat {  OBJ, POV, STL, SVG,  Gcode };
+enum ExportFormat { AMF, OBJ, POV, STL, SVG, TMF, Gcode };
 
-extern const std::map<ExportFormat,std::string> extensions;
-extern const std::map<ExportFormat,bool(*)(const Model&,std::string)> write_model;
+extern const std::map<ExportFormat, std::string> extensions;
+extern const std::map<ExportFormat, bool(*)(const Model&, std::string)> write_model;
 
 class STL
 {
-    public:
+public:
     static bool read(std::string input_file, TriangleMesh* mesh);
     static bool read(std::string input_file, Model* model);
-    static bool write(const Model &model, std::string output_file) {
+    static bool write(const Model& model, std::string output_file) {
         return STL::write(model, output_file, true);
-    };
-    static bool write(const Model &model, std::string output_file, bool binary);
-    static bool write(const TriangleMesh &mesh, std::string output_file, bool binary = true);
+    }
+    static bool write(const Model& model, std::string output_file, bool binary);
+    static bool write(const TriangleMesh& mesh, std::string output_file, bool binary = true);
 };
 
 class OBJ
 {
-    public:
+public:
     static bool read(std::string input_file, TriangleMesh* mesh);
     static bool read(std::string input_file, Model* model);
     static bool write(const Model& model, std::string output_file);
     static bool write(const TriangleMesh& mesh, std::string output_file);
 };
 
-/*class AMF
+class AMF
 {
-    public:
+public:
+    static bool read(std::string input_file, TriangleMesh* mesh);
     static bool read(std::string input_file, Model* model);
-    static bool write(const Model& model, std::string output_file);
-};*/
-
-class POV
-{
-    public:
     static bool write(const Model& model, std::string output_file);
     static bool write(const TriangleMesh& mesh, std::string output_file);
 };
 
-/*class TMF
+class POV
 {
-    public:
+public:
+    static bool read(std::string input_file, TriangleMesh* mesh);
     static bool read(std::string input_file, Model* model);
     static bool write(const Model& model, std::string output_file);
-};*/
+    static bool write(const TriangleMesh& mesh, std::string output_file);
+};
+
+class TMF
+{
+public:
+    static bool read(std::string input_file, TriangleMesh* mesh);
+    static bool read(std::string input_file, Model* model);
+    static bool write(const Model& model, std::string output_file);
+    static bool write(const TriangleMesh& mesh, std::string output_file);
+};
 
 } }
 

@@ -1,6 +1,7 @@
 #include "Model.hpp"
 #include "Geometry.hpp"
 #include "IO.hpp"
+#include "IO/MeshIO.hpp"
 #include <iostream>
 #include <set>
 #include <boost/algorithm/string/predicate.hpp>
@@ -49,30 +50,15 @@ Model::~Model()
 Model
 Model::read_from_file(std::string input_file)
 {
-    if (!std::filesystem::exists(input_file)) {
-        throw std::runtime_error("No such file");
-    }
-    
+    IO::MeshIOContext ctx;
+    IO::MeshLoadOptions opts;
+    opts.format      = IO::MeshFormat::Auto;
+    opts.repair_mesh = true;
+
     Model model;
-    if (boost::algorithm::iends_with(input_file, ".stl")) {
-        IO::STL::read(input_file, &model);
-    } else if (boost::algorithm::iends_with(input_file, ".obj")) {
-        IO::OBJ::read(input_file, &model);
-    } else if (boost::algorithm::iends_with(input_file, ".amf")
-            || boost::algorithm::iends_with(input_file, ".amf.xml")) {
-       // IO::AMF::read(input_file, &model);
-    } else if (boost::algorithm::iends_with(input_file, ".3mf")) {
-       // IO::TMF::read(input_file, &model);
-    } else {
-        throw std::runtime_error("Unknown file format");
+    if (!IO::MeshCodecRegistry::readModel(input_file, opts, model, ctx)) {
+        throw std::runtime_error(ctx.lastError().empty() ? "Unknown or unreadable 3D mesh file" : ctx.lastError());
     }
-    
-    if (model.objects.empty())
-        throw std::runtime_error("The supplied file couldn't be read because it's empty");
-    
-    for (ModelObjectPtrs::const_iterator o = model.objects.begin(); o != model.objects.end(); ++o)
-        (*o)->input_file = input_file;
-    
     return model;
 }
 

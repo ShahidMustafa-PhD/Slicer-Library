@@ -252,6 +252,10 @@ add_library(slic3r STATIC
     ${LIBDIR}/libslic3r/Flow.cpp
     ${LIBDIR}/libslic3r/Geometry.cpp
     ${LIBDIR}/libslic3r/IO.cpp
+    ${LIBDIR}/libslic3r/IO/MeshIO.cpp
+    ${LIBDIR}/libslic3r/IO/AMF.cpp
+    ${LIBDIR}/libslic3r/IO/TMF.cpp
+    ${LIBDIR}/libslic3r/IO/POV.cpp
     ${LIBDIR}/libslic3r/Layer.cpp
     ${LIBDIR}/libslic3r/LayerRegion.cpp
     ${LIBDIR}/libslic3r/LayerRegionFill.cpp
@@ -412,6 +416,17 @@ if(MARC_API)
     )
     target_compile_options(MarcV2FormatTests PRIVATE -Wall -Wextra -Wpedantic)
     target_sources(MarcV2FormatTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/MarcFormatV2.cpp)
+
+    add_executable(MultiFormatIOTests ${CMAKE_CURRENT_SOURCE_DIR}/Test/MultiFormatIOTests.cpp)
+    target_include_directories(MultiFormatIOTests PRIVATE ${LIBDLL} ${CMAKE_CURRENT_SOURCE_DIR}/marc_src)
+    target_link_libraries(MultiFormatIOTests PRIVATE marcapi ${CMAKE_THREAD_LIBS_INIT})
+    set_target_properties(MultiFormatIOTests PROPERTIES
+        CXX_STANDARD 17
+        CXX_STANDARD_REQUIRED YES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/build
+    )
+    target_compile_options(MultiFormatIOTests PRIVATE -Wall -Wextra -Wpedantic)
+    target_sources(MultiFormatIOTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/marc_src/MarcFormatV2.cpp)
 
     add_executable(MarcDllV2Tests ${CMAKE_CURRENT_SOURCE_DIR}/Test/MarcDllV2Tests.cpp)
     target_include_directories(MarcDllV2Tests PRIVATE ${LIBDLL})

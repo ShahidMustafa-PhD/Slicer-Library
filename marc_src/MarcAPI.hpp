@@ -3,6 +3,7 @@
 #define BUILDING_MARC_DLL
 
 #include "../libslic3r/IO.hpp"
+#include "../libslic3r/IO/MeshIO.hpp"
 #include "../libslic3r/Model.hpp"
 #include "../libslic3r/Point.hpp"
 #include "../libslic3r/Geometry.hpp"
@@ -115,9 +116,10 @@ public:
     MarcErrorCode conFigure();
     MarcErrorCode conFigure_old();
 
-    // V1 & V2 Setters
+    // V1, V2 & V3 Setters
     MarcErrorCode setModels(const std::vector<InternalModel>& models);
     MarcErrorCode setModelsV2(const std::vector<InternalModel>& models);
+    MarcErrorCode setModelsV3(const std::vector<InternalModel>& models);
     MarcErrorCode setPlacementMode(int mode);
     int           placementMode() const noexcept { return placement_mode_; }
     MarcErrorCode setOutputDirectory(const std::filesystem::path& dir_path);
@@ -163,8 +165,35 @@ public:
     // Effective per-part resolved config lookup (thread-safe under handle lock)
     Slic3r::SlmConfig resolveEffectiveConfigForModel(int32_t model_id) const;
 
-    // Progress callback
+    // Progress & V2.2 structured I/O callbacks
     void registerProgressCallback(ProgressCallback cb);
+
+    using IOProgressHandler = std::function<void(
+        Slic3r::IO::IOStage stage, int32_t percent,
+        uint64_t processed, uint64_t total, const char* message)>;
+    using IODiagnosticHandler = std::function<void(const Slic3r::IO::IODiagnosticEntry& entry)>;
+
+    void registerIOProgressCallback(IOProgressHandler cb);
+    void registerIODiagnosticCallback(IODiagnosticHandler cb);
+
+    // V2.2 Multi-Format Conversion & Loaded-Model Export
+    MarcErrorCode convertMeshFile(
+        const std::string& input_utf8,
+        const std::string& output_utf8,
+        const Slic3r::IO::MeshLoadOptions& load_opts,
+        const Slic3r::IO::MeshSaveOptions& save_opts,
+        Slic3r::IO::MeshConversionReport& out_report,
+        IOProgressHandler op_progress_cb = nullptr,
+        IODiagnosticHandler op_diagnostic_cb = nullptr);
+
+    MarcErrorCode exportLoadedModel(
+        int32_t model_id,
+        const std::string& output_utf8,
+        bool apply_world_transform,
+        const Slic3r::IO::MeshSaveOptions& save_opts,
+        Slic3r::IO::MeshConversionReport& out_report,
+        IOProgressHandler op_progress_cb = nullptr,
+        IODiagnosticHandler op_diagnostic_cb = nullptr);
 
 private:
     struct PerPartConfigEntry {
@@ -181,16 +210,19 @@ private:
 
     struct PlacedPartCacheEntry {
         std::string                                        path;
-        std::uintmax_t                                     file_size = 0;
+        std::uintmax_t                                     file_size           = 0;
         std::filesystem::file_time_type                    mtime{};
-        int                                                model_id  = 0;
-        double                                             xpos      = 0.0;
-        double                                             ypos      = 0.0;
-        double                                             zpos      = 0.0;
-        double                                             roll      = 0.0;
-        double                                             pitch     = 0.0;
-        double                                             yaw       = 0.0;
-        double                                             scale     = 1.0;
+        int                                                model_id            = 0;
+        int32_t                                            input_format        = 0;
+        int32_t                                            pov_axis_mode       = 0;
+        double                                             unit_scale_override = 0.0;
+        double                                             xpos                = 0.0;
+        double                                             ypos                = 0.0;
+        double                                             zpos                = 0.0;
+        double                                             roll                = 0.0;
+        double                                             pitch               = 0.0;
+        double                                             yaw                 = 0.0;
+        double                                             scale               = 1.0;
         Slic3r::BoundingBoxf3                              world_bbox;
         std::shared_ptr<Slic3r::TriangleMesh>              world_mesh;
         std::shared_ptr<Slic3r::SupportMesh::MeshBVH>      world_bvh;
@@ -218,7 +250,9 @@ private:
     std::unique_ptr<Slic3r::Model> slm_model = std::make_unique<Slic3r::Model>();
     std::string                    last_outfile;
     std::unique_ptr<SlmPrint>      slm_print = std::make_unique<SlmPrint>();
-    ProgressCallback               progress_callback = nullptr;
+    ProgressCallback               progress_callback   = nullptr;
+    IOProgressHandler              io_progress_cb_     = nullptr;
+    IODiagnosticHandler            io_diagnostic_cb_   = nullptr;
 
     std::unordered_map<std::string, RawMeshCacheEntry> raw_mesh_cache_;
     std::vector<PlacedPartCacheEntry>                  placed_parts_cache_;
@@ -229,7 +263,7 @@ private:
     void emitNonBlockingWarning(const std::string& title, const std::string& msg) noexcept;
     void relockPerPartConfigsToGlobal(bool emit_warnings);
     MarcErrorCode validateAndStoreModels(const std::vector<InternalModel>& models, bool is_v2);
-    MarcErrorCode loadCachedRawMesh(const std::string& path_str,
+    MarcErrorCode loadCachedRawMesh(const InternalModel& model_spec,
                                     std::shared_ptr<const Slic3r::TriangleMesh>& out_mesh,
                                     std::uintmax_t& out_size,
                                     std::filesystem::file_time_type& out_mtime);

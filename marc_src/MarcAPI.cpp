@@ -131,6 +131,14 @@ void Marc::MarcAPI::registerProgressCallback(ProgressCallback cb) {
     }
 }
 
+void Marc::MarcAPI::registerIOProgressCallback(IOProgressHandler cb) {
+    this->io_progress_cb_ = std::move(cb);
+}
+
+void Marc::MarcAPI::registerIODiagnosticCallback(IODiagnosticHandler cb) {
+    this->io_diagnostic_cb_ = std::move(cb);
+}
+
 MarcErrorCode MarcAPI::setPlacementMode(int mode) {
     if (mode != kPlacementAutoArrange && mode != kPlacementGuiExplicitXYZ) {
         ErrorState::instance().set_error(
@@ -161,25 +169,31 @@ MarcErrorCode MarcAPI::setOutputDirectory(const std::filesystem::path& dir_path)
 }
 
 MarcErrorCode MarcAPI::loadCachedRawMesh(
-    const std::string& path_str,
+    const InternalModel& model_spec,
     std::shared_ptr<const Slic3r::TriangleMesh>& out_mesh,
     std::uintmax_t& out_size,
     std::filesystem::file_time_type& out_mtime) {
 
+    const std::string& path_str = model_spec.path;
     std::error_code ec;
-    const std::filesystem::path fs_path(path_str);
+    const std::filesystem::path fs_path = Slic3r::IO::utf8ToPath(path_str);
     if (!std::filesystem::exists(fs_path, ec) || ec) {
-        ErrorState::instance().set_error("STL model file does not exist: " + path_str);
+        ErrorState::instance().set_error("3D model file does not exist: " + path_str);
         return MARC_E_FAIL;
     }
 
-    out_size  = std::filesystem::file_size(fs_path, ec);
+    out_size = std::filesystem::file_size(fs_path, ec);
     if (ec) out_size = 0;
     ec.clear();
     out_mtime = std::filesystem::last_write_time(fs_path, ec);
 
     std::filesystem::path key_path = std::filesystem::weakly_canonical(fs_path, ec);
-    const std::string cache_key = (!ec && !key_path.empty()) ? key_path.string() : path_str;
+    std::ostringstream key_oss;
+    key_oss << ((!ec && !key_path.empty()) ? Slic3r::IO::pathToUtf8(key_path) : path_str)
+            << "|fmt=" << model_spec.input_format
+            << "|pov=" << model_spec.pov_axis_mode
+            << "|unit=" << Slic3r::IO::formatDoubleInvariant(model_spec.unit_scale_override);
+    const std::string cache_key = key_oss.str();
 
     auto it = this->raw_mesh_cache_.find(cache_key);
     if (it != this->raw_mesh_cache_.end() &&
@@ -190,22 +204,41 @@ MarcErrorCode MarcAPI::loadCachedRawMesh(
         return MARC_S_OK;
     }
 
+    Slic3r::IO::MeshLoadOptions load_opts;
+    load_opts.format              = static_cast<Slic3r::IO::MeshFormat>(model_spec.input_format);
+    load_opts.pov_axis_mode       = static_cast<Slic3r::IO::PovAxisMode>(model_spec.pov_axis_mode);
+    load_opts.unit_scale_override = model_spec.unit_scale_override;
+    load_opts.repair_mesh         = true;
+
+    Slic3r::IO::MeshIOContext io_ctx(
+        &this->cancel_requested_,
+        this->io_progress_cb_,
+        [this](const Slic3r::IO::IODiagnosticEntry& d) {
+            if (this->io_diagnostic_cb_) {
+                this->io_diagnostic_cb_(d);
+            }
+            if (d.severity == Slic3r::IO::IODiagnosticSeverity::Warning) {
+                this->emitNonBlockingWarning("MARC Slicer - Mesh Import Warning", d.message);
+            }
+        });
+
     auto loaded = std::make_shared<Slic3r::TriangleMesh>();
-    try {
-        loaded->ReadSTLFile(fs_path.string());
-    } catch (const std::exception& e) {
-        ErrorState::instance().set_error("Error loading STL '" + path_str + "': " + e.what());
-        return MARC_E_FAIL;
-    } catch (...) {
-        ErrorState::instance().set_error("Unknown error loading STL: " + path_str);
+    if (!Slic3r::IO::MeshCodecRegistry::readTriangleMesh(path_str, load_opts, *loaded, io_ctx)) {
+        if (this->isCancelled()) {
+            ErrorState::instance().set_error("Mesh loading cancelled: " + path_str);
+            return MARC_E_CANCELLED;
+        }
+        const std::string detail = io_ctx.lastError().empty()
+            ? ("Failed loading 3D mesh file: " + path_str)
+            : io_ctx.lastError();
+        ErrorState::instance().set_error(detail);
         return MARC_E_FAIL;
     }
 
     if (loaded->facets_count() == 0) {
-        ErrorState::instance().set_error("STL mesh has 0 facets (empty or corrupt): " + path_str);
+        ErrorState::instance().set_error("3D mesh has 0 facets (empty or corrupt): " + path_str);
         return MARC_E_FAIL;
     }
-    loaded->repair();
 
     // Bound cache growth to prevent unbounded memory accumulation over long GUI sessions
     if (this->raw_mesh_cache_.size() >= 64u) {
@@ -247,7 +280,7 @@ MarcErrorCode MarcAPI::buildExplicitPlacedPart(
     std::shared_ptr<const Slic3r::TriangleMesh> raw_mesh;
     std::uintmax_t fsize = 0;
     std::filesystem::file_time_type fmtime{};
-    MarcErrorCode load_rc = loadCachedRawMesh(model.path, raw_mesh, fsize, fmtime);
+    MarcErrorCode load_rc = loadCachedRawMesh(model, raw_mesh, fsize, fmtime);
     if (load_rc != MARC_S_OK) {
         return load_rc;
     }
@@ -273,12 +306,15 @@ MarcErrorCode MarcAPI::buildExplicitPlacedPart(
         return MARC_S_OK;
     };
 
-    // Check PlacedPartCache for an identical transform on the same unmodified STL
+    // Check PlacedPartCache for an identical transform on the same unmodified model file
     constexpr double kParamEps = 1.0e-9;
     for (auto& cached : this->placed_parts_cache_) {
         if (cached.path == model.path &&
             cached.file_size == fsize &&
             cached.mtime == fmtime &&
+            cached.input_format == model.input_format &&
+            cached.pov_axis_mode == model.pov_axis_mode &&
+            std::fabs(cached.unit_scale_override - model.unit_scale_override) <= kParamEps &&
             std::fabs(cached.xpos  - model.xpos)  <= kParamEps &&
             std::fabs(cached.ypos  - model.ypos)  <= kParamEps &&
             std::fabs(cached.zpos  - eff_zpos)    <= kParamEps &&
@@ -363,10 +399,13 @@ MarcErrorCode MarcAPI::buildExplicitPlacedPart(
     auto world_mesh = std::make_shared<Slic3r::TriangleMesh>(raw_mesh->get_transformed_mesh(full_trafo));
     world_mesh->require_shared_vertices();
 
-    out_entry.path       = model.path;
-    out_entry.file_size  = fsize;
-    out_entry.mtime      = fmtime;
-    out_entry.model_id   = model.number;
+    out_entry.path                = model.path;
+    out_entry.file_size           = fsize;
+    out_entry.mtime               = fmtime;
+    out_entry.model_id            = model.number;
+    out_entry.input_format        = model.input_format;
+    out_entry.pov_axis_mode       = model.pov_axis_mode;
+    out_entry.unit_scale_override = model.unit_scale_override;
     out_entry.xpos       = model.xpos;
     out_entry.ypos       = model.ypos;
     out_entry.zpos       = eff_zpos;
@@ -413,13 +452,14 @@ MarcErrorCode MarcAPI::validateAndStoreModels(const std::vector<InternalModel>& 
         }
 
         if (model.path.empty()) {
-            ErrorState::instance().set_error("An empty STL model file path was provided.");
+            ErrorState::instance().set_error("An empty 3D model file path was provided.");
             return is_v2 ? MARC_E_INVALID : MARC_E_FAIL;
         }
 
+        const std::filesystem::path fs_model_path = Slic3r::IO::utf8ToPath(model.path);
         try {
-            if (!std::filesystem::exists(model.path)) {
-                ErrorState::instance().set_error("STL model file does not exist: " + model.path);
+            if (!std::filesystem::exists(fs_model_path)) {
+                ErrorState::instance().set_error("3D model file does not exist: " + model.path);
                 return MARC_E_FAIL;
             }
         } catch (const std::filesystem::filesystem_error& e) {
@@ -427,7 +467,7 @@ MarcErrorCode MarcAPI::validateAndStoreModels(const std::vector<InternalModel>& 
             return MARC_E_FAIL;
         }
 
-        validated_paths.emplace_back(model.path);
+        validated_paths.push_back(fs_model_path);
     }
 
     // Resolve global config baseline if not yet loaded via set_config_json()
@@ -598,6 +638,10 @@ MarcErrorCode MarcAPI::setModelsV2(const std::vector<InternalModel>& models) {
     return validateAndStoreModels(models, /*is_v2=*/true);
 }
 
+MarcErrorCode MarcAPI::setModelsV3(const std::vector<InternalModel>& models) {
+    return validateAndStoreModels(models, /*is_v2=*/true);
+}
+
 MarcErrorCode MarcAPI::updateModel() {
     this->resetCancel();
 
@@ -634,16 +678,16 @@ MarcErrorCode MarcAPI::updateModel() {
                 return rc;
             }
 
-            const std::filesystem::path file_path(model.path);
+            const std::filesystem::path file_path = Slic3r::IO::utf8ToPath(model.path);
             Slic3r::ModelVolume* stlvolumeptr = modobj->add_volume(*placed.world_mesh);
             if (!stlvolumeptr) {
                 ErrorState::instance().set_error("Failed to add mesh volume for file: " + model.path);
                 return MARC_E_FAIL;
             }
 
-            stlvolumeptr->name               = file_path.filename().string();
+            stlvolumeptr->name               = Slic3r::IO::pathToUtf8(file_path.filename());
             stlvolumeptr->modifier           = false;
-            stlvolumeptr->input_file         = file_path.string();
+            stlvolumeptr->input_file         = model.path;
             stlvolumeptr->input_file_obj_idx = 0;
             stlvolumeptr->input_file_vol_idx = model.number;
 
@@ -666,19 +710,19 @@ MarcErrorCode MarcAPI::updateModel() {
             std::shared_ptr<const Slic3r::TriangleMesh> raw_mesh;
             std::uintmax_t fsize = 0;
             std::filesystem::file_time_type fmtime{};
-            MarcErrorCode rc = loadCachedRawMesh(model.path, raw_mesh, fsize, fmtime);
+            MarcErrorCode rc = loadCachedRawMesh(model, raw_mesh, fsize, fmtime);
             if (rc != MARC_S_OK) {
                 return rc;
             }
 
-            const std::filesystem::path file_path(model.path);
+            const std::filesystem::path file_path = Slic3r::IO::utf8ToPath(model.path);
             Slic3r::ModelVolume* stlvolumeptr = modobj->add_volume(*raw_mesh);
             if (!stlvolumeptr) {
-                ErrorState::instance().set_error("Failed to add mesh volume for file: " + file_path.string());
+                ErrorState::instance().set_error("Failed to add mesh volume for file: " + model.path);
                 return MARC_E_FAIL;
             }
 
-            stlvolumeptr->name               = file_path.filename().string();
+            stlvolumeptr->name               = Slic3r::IO::pathToUtf8(file_path.filename());
             stlvolumeptr->modifier           = false;
             if (model.scale != 1.0 && model.scale > 0.0) {
                 stlvolumeptr->scale(model.scale, model.scale, model.scale);
@@ -686,7 +730,7 @@ MarcErrorCode MarcAPI::updateModel() {
             stlvolumeptr->rotate(model.roll,  Slic3r::Axis::X);
             stlvolumeptr->rotate(model.pitch, Slic3r::Axis::Y);
             stlvolumeptr->rotate(model.yaw,   Slic3r::Axis::Z);
-            stlvolumeptr->input_file         = file_path.string();
+            stlvolumeptr->input_file         = model.path;
             stlvolumeptr->input_file_obj_idx = 0;
             stlvolumeptr->input_file_vol_idx = model.number;
         }
@@ -745,11 +789,12 @@ MarcErrorCode MarcAPI::updateModel() {
                     pe.flags |= Marc::MARC_PART_FLAG_EXPLICIT_PLACEMENT;
                 }
 
-                const std::filesystem::path fp(model.path);
-                const std::string stem = fp.stem().string().empty()
+                const std::filesystem::path fp = Slic3r::IO::utf8ToPath(model.path);
+                const std::string raw_stem = Slic3r::IO::pathToUtf8(fp.stem());
+                const std::string stem = raw_stem.empty()
                     ? ("Part_" + std::to_string(pe.partId))
-                    : fp.stem().string();
-                const std::string base = fp.filename().string();
+                    : raw_stem;
+                const std::string base = Slic3r::IO::pathToUtf8(fp.filename());
                 std::strncpy(pe.partName, stem.c_str(), sizeof(pe.partName) - 1);
                 std::strncpy(pe.sourceFile, base.c_str(), sizeof(pe.sourceFile) - 1);
 
@@ -1115,15 +1160,13 @@ MarcAPI::create_build_plate() {
     obj->name = "BuildPlate";
 
     for (auto& m : this->m_models) {
-        TriangleMesh main_mesh;
-        try {
-            main_mesh.ReadSTLFile(m.path);
-            if (main_mesh.facets_count() == 0) {
-                return std::nullopt;
-            }
-        } catch (const std::exception&) {
+        std::shared_ptr<const Slic3r::TriangleMesh> cached_mesh;
+        std::uintmax_t fsize = 0;
+        std::filesystem::file_time_type fmtime{};
+        if (loadCachedRawMesh(m, cached_mesh, fsize, fmtime) != MARC_S_OK || !cached_mesh) {
             return std::nullopt;
         }
+        TriangleMesh main_mesh(*cached_mesh);
 
         ModelVolume* vol = obj->add_volume(main_mesh);
         if (!vol) {
@@ -1364,7 +1407,206 @@ MarcErrorCode MarcAPI::print_help(bool /*include_print_options*/) {
     return MARC_S_OK;
 }
 
-MarcErrorCode MarcAPI::export_model(IO::ExportFormat /*format*/) {
+MarcErrorCode MarcAPI::export_model(IO::ExportFormat format) {
+    if (!this->slm_model || this->slm_model->objects.empty()) {
+        ErrorState::instance().set_error("Cannot export model: no model is currently loaded.");
+        return MARC_E_FAIL;
+    }
+    const std::string out_path = output_filepath(*this->slm_model, format);
+    auto it = IO::write_model.find(format);
+    if (it == IO::write_model.end() || it->second == nullptr) {
+        ErrorState::instance().set_error("Requested export format is not supported by export_model.");
+        return MARC_E_NOTIMPL;
+    }
+    if (!it->second(*this->slm_model, out_path)) {
+        ErrorState::instance().set_error("Failed writing exported model to '" + out_path + "'.");
+        return MARC_E_FAIL;
+    }
+    return MARC_S_OK;
+}
+
+MarcErrorCode MarcAPI::convertMeshFile(
+    const std::string& input_utf8,
+    const std::string& output_utf8,
+    const Slic3r::IO::MeshLoadOptions& load_opts,
+    const Slic3r::IO::MeshSaveOptions& save_opts,
+    Slic3r::IO::MeshConversionReport& out_report,
+    IOProgressHandler op_progress_cb,
+    IODiagnosticHandler op_diagnostic_cb) {
+
+    this->resetCancel();
+    if (input_utf8.empty() || output_utf8.empty()) {
+        ErrorState::instance().set_error("Input and output paths for convert_mesh_file must be non-empty.");
+        return MARC_E_INVALID;
+    }
+
+    auto eff_prog = op_progress_cb ? std::move(op_progress_cb) : this->io_progress_cb_;
+    auto eff_diag = op_diagnostic_cb ? std::move(op_diagnostic_cb) : this->io_diagnostic_cb_;
+
+    Slic3r::IO::MeshIOContext ctx(
+        &this->cancel_requested_,
+        [this, eff_prog](Slic3r::IO::IOStage stage, int32_t pct, uint64_t proc, uint64_t tot, const char* msg) {
+            if (eff_prog) eff_prog(stage, pct, proc, tot, msg);
+            this->report_progress(msg, pct);
+        },
+        [eff_diag](const Slic3r::IO::IODiagnosticEntry& entry) {
+            if (eff_diag) eff_diag(entry);
+        });
+
+    if (!Slic3r::IO::MeshCodecRegistry::convertFile(input_utf8, output_utf8, load_opts, save_opts, out_report, ctx)) {
+        if (this->isCancelled()) {
+            out_report.summary = "Mesh conversion cancelled by caller.";
+            ErrorState::instance().set_error(out_report.summary);
+            return MARC_E_CANCELLED;
+        }
+        out_report.summary = ctx.lastError().empty()
+            ? ("Failed converting '" + input_utf8 + "' to '" + output_utf8 + "'.")
+            : ctx.lastError();
+        ErrorState::instance().set_error(out_report.summary);
+        return MARC_E_FAIL;
+    }
+    return MARC_S_OK;
+}
+
+MarcErrorCode MarcAPI::exportLoadedModel(
+    int32_t model_id,
+    const std::string& output_utf8,
+    bool apply_world_transform,
+    const Slic3r::IO::MeshSaveOptions& save_opts,
+    Slic3r::IO::MeshConversionReport& out_report,
+    IOProgressHandler op_progress_cb,
+    IODiagnosticHandler op_diagnostic_cb) {
+
+    this->resetCancel();
+    if (output_utf8.empty()) {
+        ErrorState::instance().set_error("Destination output path for export_loaded_model is empty.");
+        return MARC_E_INVALID;
+    }
+    if (this->m_models.empty()) {
+        ErrorState::instance().set_error("No models are currently loaded on the build plate.");
+        return MARC_E_INVALID;
+    }
+
+    const InternalModel* target_spec = nullptr;
+    for (const auto& m : this->m_models) {
+        if (static_cast<int32_t>(m.number) == model_id) {
+            target_spec = &m;
+            break;
+        }
+    }
+    if (!target_spec) {
+        ErrorState::instance().set_error(
+            "Requested model_id " + std::to_string(model_id) + " is not registered on the build plate.");
+        return MARC_E_INVALID;
+    }
+
+    const auto t0 = std::chrono::steady_clock::now();
+    out_report = Slic3r::IO::MeshConversionReport{};
+
+    const Slic3r::IO::MeshFormat dst_fmt =
+        Slic3r::IO::MeshFormatSniffer::detectOutputFormat(output_utf8, save_opts.format);
+    if (dst_fmt == Slic3r::IO::MeshFormat::Auto) {
+        ErrorState::instance().set_error(
+            "Cannot determine export format from destination path '" + output_utf8 + "'.");
+        return MARC_E_INVALID;
+    }
+
+    std::shared_ptr<const Slic3r::TriangleMesh> export_mesh_ptr;
+    PlacedPartCacheEntry placed_entry;
+    if (apply_world_transform) {
+        if (isExplicitPlacementActive()) {
+            MarcErrorCode prc = buildExplicitPlacedPart(*target_spec, /*build_bvh=*/false, placed_entry);
+            if (prc != MARC_S_OK) return prc;
+            export_mesh_ptr = placed_entry.world_mesh;
+        } else {
+            MarcErrorCode urc = updateModel();
+            if (urc != MARC_S_OK) return urc;
+            if (this->slm_model && !this->slm_model->objects.empty() && this->slm_model->objects[0]) {
+                Slic3r::ModelObject* modobj = this->slm_model->objects[0];
+                const Slic3r::TransformationMatrix inst_trafo = modobj->instances.empty()
+                    ? Slic3r::TransformationMatrix::mat_eye()
+                    : modobj->instances.front()->get_trafo_matrix(false);
+                for (const Slic3r::ModelVolume* vol : modobj->volumes) {
+                    if (vol && !vol->is_support_mesh() && vol->input_file_vol_idx == model_id) {
+                        export_mesh_ptr = std::make_shared<Slic3r::TriangleMesh>(
+                            vol->get_transformed_mesh(inst_trafo));
+                        break;
+                    }
+                }
+            }
+        }
+    } else {
+        std::uintmax_t fsize = 0;
+        std::filesystem::file_time_type fmtime{};
+        MarcErrorCode lrc = loadCachedRawMesh(*target_spec, export_mesh_ptr, fsize, fmtime);
+        if (lrc != MARC_S_OK) return lrc;
+    }
+
+    if (!export_mesh_ptr || export_mesh_ptr->facets_count() == 0) {
+        ErrorState::instance().set_error("Loaded model_id " + std::to_string(model_id) + " has 0 triangles.");
+        return MARC_E_FAIL;
+    }
+
+    Slic3r::IO::MeshFormat src_fmt = Slic3r::IO::MeshFormat::Auto;
+    std::string dummy_err;
+    Slic3r::IO::MeshFormatSniffer::detectInputFormat(
+        target_spec->path,
+        static_cast<Slic3r::IO::MeshFormat>(target_spec->input_format),
+        src_fmt, nullptr, dummy_err);
+
+    auto eff_prog = op_progress_cb ? std::move(op_progress_cb) : this->io_progress_cb_;
+    auto eff_diag = op_diagnostic_cb ? std::move(op_diagnostic_cb) : this->io_diagnostic_cb_;
+
+    Slic3r::IO::MeshIOContext ctx(
+        &this->cancel_requested_,
+        [this, eff_prog](Slic3r::IO::IOStage stage, int32_t pct, uint64_t proc, uint64_t tot, const char* msg) {
+            if (eff_prog) eff_prog(stage, pct, proc, tot, msg);
+            this->report_progress(msg, pct);
+        },
+        [eff_diag](const Slic3r::IO::IODiagnosticEntry& entry) {
+            if (eff_diag) eff_diag(entry);
+        });
+    ctx.setFormats(src_fmt, dst_fmt);
+
+    uint64_t written_bytes = 0ull;
+    std::string final_path;
+    Slic3r::IO::MeshSaveOptions eff_save = save_opts;
+    eff_save.format = dst_fmt;
+
+    if (!Slic3r::IO::MeshCodecRegistry::writeTriangleMesh(*export_mesh_ptr, output_utf8, eff_save, written_bytes, final_path, ctx)) {
+        if (this->isCancelled()) {
+            out_report.summary = "Loaded model export cancelled by caller.";
+            ErrorState::instance().set_error(out_report.summary);
+            return MARC_E_CANCELLED;
+        }
+        out_report.summary = ctx.lastError().empty()
+            ? ("Failed exporting model_id " + std::to_string(model_id) + " to '" + output_utf8 + "'.")
+            : ctx.lastError();
+        ErrorState::instance().set_error(out_report.summary);
+        return MARC_E_FAIL;
+    }
+
+    std::vector<Slic3r::Pointf3> shared_verts;
+    std::vector<Slic3r::Point3> shared_tris;
+    Slic3r::IO::extractIndexedMeshFast(*export_mesh_ptr, shared_verts, shared_tris);
+    const auto t1 = std::chrono::steady_clock::now();
+
+    out_report.resolved_src_format  = src_fmt;
+    out_report.resolved_dst_format  = dst_fmt;
+    out_report.input_unit           = "millimeter";
+    out_report.output_unit          = "millimeter";
+    out_report.resolved_output_path = final_path;
+    out_report.elapsed_ms           = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    out_report.vertex_count         = static_cast<uint32_t>(shared_verts.size());
+    out_report.triangle_count       = static_cast<uint32_t>(export_mesh_ptr->facets_count());
+    out_report.object_count         = 1u;
+    out_report.output_bytes         = written_bytes;
+    out_report.warning_count        = ctx.warningCount();
+    out_report.bbox                 = export_mesh_ptr->bounding_box();
+    out_report.bbox.defined         = (out_report.triangle_count > 0u);
+    out_report.summary              = "Exported loaded model_id " + std::to_string(model_id) +
+                                      " -> " + Slic3r::IO::meshFormatName(dst_fmt) +
+                                      " (" + std::to_string(out_report.triangle_count) + " triangles)";
     return MARC_S_OK;
 }
 
